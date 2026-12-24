@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<title>PG WORLD · 3D / 04.9.6</title>
+<title>PG WORLD · 3D / 04.9.7</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#0d0b0a">
 <link rel="icon" href="data:,">
@@ -1254,7 +1254,7 @@ body.touch.narrow #bottom,body.touch.portrait #bottom{bottom:11.6em}
 </head>
 <body>
 <canvas id="screen"></canvas>
-<div id="loading"><div class="ld-logo">PG WORLD</div><div class="ld-bar"><i></i></div><div class="ld-ver">4.9.6</div></div>
+<div id="loading"><div class="ld-logo">PG WORLD</div><div class="ld-bar"><i></i></div><div class="ld-ver">4.9.7</div></div>
 <div id="ui"></div>
 <div id="fade"></div>
 <!-- engine -->
@@ -9516,7 +9516,7 @@ const KIT = {
 </script>
 <script>
 'use strict';
-const GAME_VER = '4.9.6';
+const GAME_VER = '4.9.7';
 // ===== DOM UI: HUD, objectives, compass, hotbar, inventory, journal, trader, bestiary, settings, menu, welcome, death screen =====
 const SVG = { food: ico('meat'), play2: ico('tv'), shield: ico('shield', 'shield'), bag: ico('bag'), book: ico('book'), skull: ico('skull'), gear: ico('gear'), sndOn: ico('sndOn'), sndOff: ico('sndOff'), pause: ico('pause'), play: ico('play'),
   heart: ico('heart'), coin: ico('coin', 'coin'), ammo: ico('ammo', 'ammo'), trash: ico('trash'), signal: ico('signal'), sword: ico('knife'), moon: ico('moon'), sun: ico('sun'), hand: ico('hand'), star: ico('star'), close: ico('close'), map: ico('map'), skill: ico('skill'), wheel: ico('wheel') };
@@ -33142,6 +33142,12 @@ const PGActors=(()=>{
     const z=-4.79+.15*swing+Math.sin(G.t*2.2)*.065+reach*.32-.22*state.bend+bounce491-.18*sprint491*settle491+jumpZ492+useZ492+(right493?lift493:0)+K*.2-L*.95;
     const tilt=atkOn?(bow?.085+hit*.045:pole?.14+hit*.44:gun?-.06-hit*.12:item==='wateringcan'?.06+hit*.64:.045+hit*.62):(gun?-.06-(useKind==='switch'?hit*.10:0):bow?.085:pole?.14:.045+(useKind==='door'?hit*.28:useKind==='use'?hit*.34:useKind==='pickup'?-hit*.18:0))+roll493-K*(item==='pistol'?.2:.1)-L*.3;
     const zoom=pole?.59:bow?.586:longGun?.81:item==='medkit'||item==='wateringcan'?.66:!ITEMS[item]?.w?Math.min(.77,.493+aspect*.221):.77;
+    // 4.9.7: a first-person arm is drawn only while that hand holds something.
+    // The right hand holds the selected item; the left hand holds the fore-end of a long gun.
+    // Empty-handed fist blows alternate hands, so the punching fist shows for the blow only.
+    const blow497=bare493&&!G.mount&&((atkOn&&p.atkItem==='fist')||Math.abs(W)+Math.abs(H)>.01);
+    const showRight497=!!item||(blow497&&!!right493),showLeft497=longGun||(blow497&&!right493);
+    if(showLeft497){
     if(longGun){
       // Follow the fore-end through recoil, jump and interaction gestures.
       const holdY=oy+zoom*(-7.08*Math.cos(tilt)-1.12*Math.sin(tilt));
@@ -33152,8 +33158,11 @@ const PGActors=(()=>{
       m.pose(-x+(right493?side493*scale:0)-(offDrive493?side493*scale:0),-11.2+jumpY492-offDrive493,z-.3*swing-reach*.32-(type?.62:0)-(right493?lift493:0)+(offDrive493?lift493:0)-K*.2+(longGun?0:L*.6),Math.min(.22,.16*aspect),scale);
       glove(m,c,-1,type?'free':false);
     }
+    }
+    if(showRight497){
     m.pose(x,-11.2+jumpY492-drive493,z,yaw-(right493&&!bare493?side493*.05:0),scale);
     if(type)grasp(m,c,type,tilt,zoom,ox,oy,oz);else glove(m,c,1,false);
+    }
     if(item)PGCast.prop(m,item,ox,oy,oz,zoom,tilt,true,2);
     state.flame494=null;
     if(item==='torch'){
