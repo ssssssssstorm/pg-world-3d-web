@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<title>PG WORLD · 3D / 04.9.5</title>
+<title>PG WORLD · 3D / 04.9.6</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#0d0b0a">
 <link rel="icon" href="data:,">
@@ -1179,13 +1179,82 @@ body.short:not(.portrait) #mg-note{left:63%}
 
 /* v1.18.22: the main-menu oscilloscope keeps its 320x64 (5:1) pixel buffer at any width / height rule above (it used to be squeezed to 200x25..41 px = 1.3-1.6x distortion) */
 .tune canvas.scope{height:auto!important;aspect-ratio:5/1}
+
+/* ===== 4.9.6: mobile HUD redesign (touch only; desktop untouched) =====
+   Primary touch controls (joystick, attack, E) get much bigger and sit in the bottom thumb corners.
+   Secondary HUD (top-right icon buttons, clock, ad pills, quests, minimap, camera/jump/crouch, compass, bottom strip) shrinks.
+   Top-right (landscape): the compact icon row shares the top line with the clock (icons left of the clock), no wrapping, no empty void. */
+body.touch:not(.portrait) #clock{display:grid;grid-template-columns:auto auto;grid-template-rows:auto auto auto;justify-content:end;align-items:center;column-gap:6px;row-gap:3px;max-width:none}
+body.touch:not(.portrait) #clock>.cpanel{grid-column:2;grid-row:1}
+body.touch:not(.portrait) #clock>.tools{grid-column:1;grid-row:1;display:flex;flex-wrap:nowrap;max-width:none;gap:3px;justify-content:flex-end}
+body.touch:not(.portrait) #clock>.adbtns{grid-column:1/3;grid-row:2;gap:3px;flex-wrap:nowrap}
+body.touch:not(.portrait) #clock>.build{grid-column:1/3;grid-row:3;justify-self:end;margin-top:0;font-size:8.5px}
+body.touch #clock>.cpanel{padding:3px 5px 3px 6px;gap:5px}
+body.touch #clock .tools{gap:3px}
+body.touch #clock .tools .ibtn,body.touch.short #clock .tools .ibtn,body.narrow #clock .tools .ibtn{width:28px;height:28px;min-width:28px;min-height:28px;border-radius:.28em}
+body.touch #clock .tools .ibtn .ic{width:15px;height:15px}
+body.touch #clock .tm b{font-size:17px}
+body.touch #clock .tm small{font-size:7.5px;margin-top:1px}
+body.touch #clock .moon{width:15px;height:15px}
+body.touch #clock .leds{gap:3px}
+body.touch #clock .leds i{width:4px;height:4px}
+body.touch #clock .adbtn{font-size:9px;padding:2px 6px;min-height:0;gap:.3em}
+body.touch #clock .adbtn .ic{width:10px;height:10px}
+/* left column: quests, minimap, camera / jump / crouch */
+body.touch #hud-left{gap:4px}
+body.touch #obj{font-size:.86em}
+body.touch #minimap,body.touch.short #minimap,body.touch.narrow #minimap{width:66px;height:66px;min-width:66px;min-height:66px}
+@media (max-height:560px){body.touch #minimap{width:66px;height:66px;min-width:66px;min-height:66px}}
+@media (max-height:430px){body.touch #minimap{width:62px;height:62px;min-width:62px;min-height:62px}}
+body.touch #minimap.collapsed,body.touch.short #minimap.collapsed,body.touch.narrow #minimap.collapsed{width:30px;height:30px;min-width:30px;min-height:30px;max-width:30px;max-height:30px;flex-basis:30px}
+body.touch #pg-ctl{gap:3px;margin-top:2px}
+body.touch #pg-ctl button{width:30px;height:30px;min-width:30px;min-height:30px;padding:3px}
+body.touch #pg-ctl b{font-size:10px}
+/* compass */
+body.touch #compass .dial{width:34px;height:34px}
+body.touch #compass span{font-size:10px}
+/* bottom strip: compact, centred in the free band between the big joystick (left) and attack / E (right) */
+body.touch #stats{padding:.2em .45em;gap:.36em}
+body.touch .hp .bar{height:.75em}
+body.touch #slots{gap:.18em}
+body.touch:not(.portrait):not(.narrow) #stats .hp .bar{width:5.2em}
+body.touch:not(.portrait):not(.narrow) #stats .hp.food .bar{width:3.4em}
+body.touch:not(.portrait):not(.narrow) #stats .hp.stam .bar{width:3.2em}
+body.touch:not(.portrait):not(.narrow) #slots .slot,body.touch.short:not(.portrait):not(.narrow) #slots .slot{width:2.35em;height:2.35em;flex:0 0 2.35em;min-width:0}
+body.touch:not(.portrait):not(.narrow) #bottom{left:50%;right:auto;width:max-content;transform:translateX(-50%);justify-content:center;gap:.45em}
+/* touch landscape: big joystick bottom-left, big attack + E bottom-right */
+body.touch:not(.portrait):not(.narrow) #joy-zone,body.touch.short:not(.portrait):not(.narrow) #joy-zone{
+  width:150px;height:150px;left:max(8px,env(safe-area-inset-left));
+  bottom:max(8px,env(safe-area-inset-bottom))}
+body.touch:not(.portrait):not(.narrow) #joy-base,body.touch.short:not(.portrait):not(.narrow) #joy-base{width:138px;height:138px}
+body.touch:not(.portrait):not(.narrow) #joy-knob{width:60px;height:60px}
+body.touch:not(.portrait):not(.narrow) #tbtns,body.touch.short:not(.portrait):not(.narrow) #tbtns{
+  width:160px;height:160px;right:max(8px,env(safe-area-inset-right));bottom:max(8px,env(safe-area-inset-bottom))}
+body.touch:not(.portrait):not(.narrow) #btn-atk{width:82px;height:82px;right:0;bottom:0}
+body.touch:not(.portrait):not(.narrow) #btn-atk .ic{width:36px;height:36px}
+body.touch:not(.portrait):not(.narrow) #btn-act{width:62px;height:62px;right:92px;bottom:44px}
+body.touch:not(.portrait):not(.narrow) #btn-act .ekey{font-size:24px}
+/* portrait phones: bigger joystick / attack / E in the bottom corners, compact top-right column kept stacked */
+body.touch.portrait #joy-zone{width:136px;height:136px}
+body.touch.portrait #joy-base{width:124px;height:124px}
+body.touch.portrait #joy-knob{width:54px;height:54px}
+body.touch.portrait #tbtns{width:150px;height:146px}
+body.touch.portrait #btn-atk{width:76px;height:76px}
+body.touch.portrait #btn-act{width:58px;height:58px}
+body.touch.narrow #bottom,body.touch.portrait #bottom{bottom:11.6em}
+/* narrower landscape phones (<=900 px wide, e.g. 844x390): stack stats above the slots so the strip fits between the big joystick and E */
+@media (max-width:900px){
+  body.touch:not(.portrait):not(.narrow) #bottom{flex-direction:column;align-items:center;justify-content:flex-start;gap:.25em}
+}
+
+
 </style>
 <!-- Yandex Games SDK v2: exists only on Yandex hosting; elsewhere this 404s and the game uses the local stub (js/platform/platform.js) -->
 <script>window.__noSdk=1</script>
 </head>
 <body>
 <canvas id="screen"></canvas>
-<div id="loading"><div class="ld-logo">PG WORLD</div><div class="ld-bar"><i></i></div><div class="ld-ver">4.9.5</div></div>
+<div id="loading"><div class="ld-logo">PG WORLD</div><div class="ld-bar"><i></i></div><div class="ld-ver">4.9.6</div></div>
 <div id="ui"></div>
 <div id="fade"></div>
 <!-- engine -->
@@ -9447,7 +9516,7 @@ const KIT = {
 </script>
 <script>
 'use strict';
-const GAME_VER = '4.9.5';
+const GAME_VER = '4.9.6';
 // ===== DOM UI: HUD, objectives, compass, hotbar, inventory, journal, trader, bestiary, settings, menu, welcome, death screen =====
 const SVG = { food: ico('meat'), play2: ico('tv'), shield: ico('shield', 'shield'), bag: ico('bag'), book: ico('book'), skull: ico('skull'), gear: ico('gear'), sndOn: ico('sndOn'), sndOff: ico('sndOff'), pause: ico('pause'), play: ico('play'),
   heart: ico('heart'), coin: ico('coin', 'coin'), ammo: ico('ammo', 'ammo'), trash: ico('trash'), signal: ico('signal'), sword: ico('knife'), moon: ico('moon'), sun: ico('sun'), hand: ico('hand'), star: ico('star'), close: ico('close'), map: ico('map'), skill: ico('skill'), wheel: ico('wheel') };
@@ -17356,7 +17425,7 @@ function setupInput() {
   scr.addEventListener('pointerdown', (e) => { unlockAudio(); if (PG3D.allowed() || !G.started || G.uiOpen || e.pointerType !== 'mouse' || e.button !== 0) return; const c = G.cam, r = scr.getBoundingClientRect(); const wx = c.x + (e.clientX - r.left) / r.width * c.w, wy = c.y + (e.clientY - r.top) / r.height * c.h; playerAttack(wx, wy); });
   scr.addEventListener('wheel', (e) => { if (!G.started || G.uiOpen) return; selectSlot((G.sel + (e.deltaY > 0 ? 1 : HOTBAR - 1)) % HOTBAR); }, { passive: true });
   const zone = document.getElementById('joy-zone'), knob = document.getElementById('joy-knob'); let jid = null, jc = null;
-  const jmove = (e) => { const r = 46; let dx = e.clientX - jc[0], dy = e.clientY - jc[1]; const d = Math.hypot(dx, dy); if (d > r) { dx *= r / d; dy *= r / d; } knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`; Joy.x = dx / r; Joy.y = dy / r; Joy.run = d > r * 0.95; zone.classList.toggle('running', Joy.run); };
+  const jmove = (e) => { const jb = document.getElementById('joy-base'); const r = Math.max(46, (jb ? jb.getBoundingClientRect().width : 92) * 0.5); /* 4.9.6: drag radius follows the (mobile-enlarged) stick size */ let dx = e.clientX - jc[0], dy = e.clientY - jc[1]; const d = Math.hypot(dx, dy); if (d > r) { dx *= r / d; dy *= r / d; } knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`; Joy.x = dx / r; Joy.y = dy / r; Joy.run = d > r * 0.95; zone.classList.toggle('running', Joy.run); };
   zone.addEventListener('pointerdown', (e) => { e.preventDefault(); unlockAudio(); jid = e.pointerId; zone.setPointerCapture(jid); const b = zone.getBoundingClientRect(); jc = [b.left + b.width / 2, b.top + b.height / 2]; jmove(e); });
   zone.addEventListener('pointermove', (e) => { if (e.pointerId === jid) jmove(e); });
   const jend = (e) => { if (e.pointerId !== jid) return; jid = null; Joy.x = Joy.y = 0; Joy.run = false; knob.style.transform = 'translate(-50%,-50%)'; zone.classList.remove('running'); };
