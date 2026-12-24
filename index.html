@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<title>PG WORLD · 3D / 04.9.8</title>
+<title>PG WORLD · 3D / 04.9.9</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#0d0b0a">
 <link rel="icon" href="data:,">
@@ -1254,7 +1254,7 @@ body.touch.narrow #bottom,body.touch.portrait #bottom{bottom:11.6em}
 </head>
 <body>
 <canvas id="screen"></canvas>
-<div id="loading"><div class="ld-logo">PG WORLD</div><div class="ld-bar"><i></i></div><div class="ld-ver">4.9.8</div></div>
+<div id="loading"><div class="ld-logo">PG WORLD</div><div class="ld-bar"><i></i></div><div class="ld-ver">4.9.9</div></div>
 <div id="ui"></div>
 <div id="fade"></div>
 <!-- engine -->
@@ -5720,7 +5720,7 @@ function invAdd(id, n = 1) {
   for (let i = 0; i < invCap() && n > 0; i++) { const s = G.inv[i]; if (s && s.id === id && s.n < st) { const k = Math.min(n, st - s.n); s.n += k; n -= k; } }
   // new stacks: tools and weapons prefer the hotbar, everything else the backpack
   const pref = ITEMS[id].w || ITEMS[id].tool || ITEMS[id].food || ITEMS[id].hp ? 0 : HOTBAR;
-  for (const start of [pref, 0]) for (let i = start; i < invCap() && n > 0; i++) if (!G.inv[i]) { const k = Math.min(n, st); G.inv[i] = { id, n: k }; n -= k; }
+  for (const start of [pref, 0]) for (let i = start; i < invCap() && n > 0; i++) if (!G.inv[i]) { const k = Math.min(n, st); G.inv[i] = { id, n: k }; if (arguments.length > 2 && arguments[2] != null) G.inv[i].dur = arguments[2]; n -= k; }
   if (n > 0) { UI.toast(T('invFull'), 'red'); return false; } return true;
 }
 function invCount(id) { let n = 0; for (const s of G.inv) if (s && s.id === id) n += s.n; return n; }
@@ -6695,6 +6695,24 @@ function buildCave(s) {
       if (x >= S.w * 0.28 || y >= S.h * 0.28) { if (!sceneSolidAt(S, x, y + 6)) { fx = x; fy = y; break; } }
     }
   }
+  // 4.9.9: never leave the cave chest inside a rock column or wall. Check the footprint plus clearance.
+  {
+    const clear = (x, y) => {
+      if (x < 20 || y < 20 || x > S.w - 20 || y > S.h - 20) return false;
+      for (let yy = y - 16; yy <= y + 8; yy += 4) for (let xx = x - 16; xx <= x + 16; xx += 4) if (sceneSolidAt(S, xx, yy)) return false;
+      return true;
+    };
+    if (!clear(fx, fy + 6)) {
+      let best = null;
+      for (let rad = 8; rad <= 180 && !best; rad += 8) {
+        for (let i = 0; i < 24; i++) {
+          const a = i / 24 * TAU, x = fx + Math.cos(a) * rad, y = fy + Math.sin(a) * rad;
+          if (clear(x, y + 6)) { best = { x, y }; break; }
+        }
+      }
+      if (best) { fx = best.x; fy = best.y; }
+    }
+  }
   const ch = scProp(S, ENV.chest, fx, fy + 6, { rect: [-8, -8, 16, 8] }); ch.chestId = s.id + 'ch'; S.inter.push({ k: 'loot', id: s.id + 'ch', table: s.boss ? 'boss' : 'cave', x: fx, y: fy + 12, lab: 'open', n: s.boss || s.mini ? 4 : 3, chest: ch });
   // decor: glowing mushrooms, rocks
   const fl = floor.filter(c => c[2] > 6);
@@ -7015,7 +7033,7 @@ function updatePlayer(dt, inp) {
   } else { p.anim = p.attackT > 0 ? 'attack' : 'idle'; p.at += dt * 2.5; p.run = false; }
   if (p.attackT > 0) p.atkP = 1 - p.attackT / p.atkDur;
   // pick up drops
-  for (let i = G.ents.length - 1; i >= 0; i--) { const e = G.ents[i]; if (e.kind !== 'drop' || e.age < 0.5) continue; if (Math.hypot(e.x - p.x, e.y - p.y) < 16) { if (invAdd(e.item, e.n)) { if (e.id) { G.picked = G.picked || {}; G.picked[e.id] = G.day; if (e.persistDrop) { G.foundGear = G.foundGear || {}; G.foundGear[e.id] = 1; } } G.ents.splice(i, 1); if (typeof PGPlay !== 'undefined' && typeof PG3D !== 'undefined' && PG3D.active()) PGPlay.action('pickup'); ev('pickup', e.x, e.y); UI.toast('+' + (e.n > 1 ? e.n + ' ' : '') + NM(ITEMS[e.item]), 'r' + ITEMS[e.item].r); UI.refresh(); } else e.age = -2; } }
+  for (let i = G.ents.length - 1; i >= 0; i--) { const e = G.ents[i]; if (e.kind !== 'drop' || e.age < 0.5) continue; if (Math.hypot(e.x - p.x, e.y - p.y) < 16) { if (invAdd(e.item, e.n, e.dur)) { if (e.id) { G.picked = G.picked || {}; G.picked[e.id] = G.day; if (e.persistDrop) { G.foundGear = G.foundGear || {}; G.foundGear[e.id] = 1; } } G.ents.splice(i, 1); if (typeof PGPlay !== 'undefined' && typeof PG3D !== 'undefined' && PG3D.active()) PGPlay.action('pickup'); ev('pickup', e.x, e.y); UI.toast('+' + (e.n > 1 ? e.n + ' ' : '') + NM(ITEMS[e.item]), 'r' + ITEMS[e.item].r); UI.refresh(); } else e.age = -2; } }
 }
 const ATKDUR = { fist: 0.36, bat: 0.5, spikebat: 0.5, rustknife: 0.32, magicsword: 0.5, cardblade: 0.5, pistol: 0.36, rifle: 0.6, goldrifle: 0.6, shortbow: 0.5, hunterbow: 0.55, magicbow: 0.55, staff: 0.55, rod: 0.5, wateringcan: 0.8, feed: 0.6, medkit: 0.8 };
 function startAction(w) { const p = G.player; p.atkItem = w; p.atkDur = ATKDUR[w] || 0.4; p.attackT = p.atkDur; p.atkP = 0; p.anim = 'attack'; if (typeof PGPlay !== 'undefined' && PGPlay.cancelAction) PGPlay.cancelAction(); }
@@ -7075,6 +7093,8 @@ function playerAttack(aimX, aimY) {
 function hurtEnemy(e, dmg, src) {
   if (e.dead) return; if (src === G.player) { dmg = Math.round(dmg * dmgMul()); if (sk('f_crit') && Math.random() < sk('f_crit') * 0.06) { dmg = Math.round(dmg * 1.5); e._crit = 1; } } e.hp -= dmg; e.hit = 0.18; const dx = e.x - src.x, dy = e.y - src.y, d = Math.hypot(dx, dy) || 1; moveEnt(e, dx / d * 6, dy / d * 6);
   e.aggroed = true; if (e.state === 'idle' || e.state === 'return') { e.state = 'chase'; }
+  // 4.9.9: an animal hit by another enemy fights back instead of ignoring the attacker.
+  if (src && src.kind === 'enemy' && !src.dead) { e._revenge = src; e._revengeT = 6; e._tgt = src; e._tgtT = 0.5; if (e.state !== 'chase') e.state = 'chase'; }
   const big = e.def.boss ? 2 : 1; G.floats.push({ x: e.x, y: e.y - charTop(e.key) * 0.9 * big, txt: '-' + dmg, col: '#ffd060', life: 0.9 }); ev(e.def.group === 'animal' ? 'hitAnimal' : 'hit', e.x, e.y); G.shake = Math.max(G.shake, (src && src.kind === 'enemy') ? 0.04 : 0.12);
   for (let i = 0; i < 6; i++) G.parts.push({ k: 'dust', x: e.x + (Math.random() - 0.5) * 8, y: e.y - 8 - Math.random() * 6, vx: (Math.random() - 0.5) * 50 + dx / d * 20, vy: -8 - Math.random() * 28, life: 0.45, max: 0.45 });
   // pack: nearby kin join the fight (against the attacker)
@@ -7181,6 +7201,7 @@ function updateEnemy(e, dt, def, p) {
     e._tgt = pickHostile(e, sense);
     e._tgtT = 0.12 + Math.random() * 0.04;
   }
+  if (e._revengeT > 0) { e._revengeT -= dt; if (e._revenge && !e._revenge.dead && isFoe(e, e._revenge)) { e._tgt = e._revenge; e._tgtT = Math.max(e._tgtT, 0.3); } else e._revenge = null; }
   const tgt = e._tgt;
   const dx = (tgt || p).x - e.x, dy = (tgt || p).y - e.y, d = Math.hypot(dx, dy), homeD = Math.hypot(e.x - e.hx, e.y - e.hy);
   const vsPlayer = !tgt || tgt === p || tgt.kind === 'player';
@@ -7218,7 +7239,24 @@ function updateEnemy(e, dt, def, p) {
         steer(e, ax, ay, d0.sp, dt); e.anim = 'walk'; e.at += dt * (6 + d0.sp * 0.12); break; }
       if (d < d0.range && (!PG3D.active() || PGPlay.clear(e,tgt||p))) { faceTo(e, dx, dy); if (e.cd <= 0) { e.atk = 0.6; e.cd = d0.cd; e.dealt = false; e.shot = false; ev(d0.group === 'animal' ? 'roar' : 'growl', e.x, e.y, { key: e.key }); } else { e.anim = 'idle'; e.at += dt * 3; } break; }
       // flank a little so packs surround the player instead of queueing
-      const fl = d0.pack ? ((hash2(e.hx | 0, e.hy | 0, 4) - 0.5) * 50) : 0; const sm = steer(e, ax - dy / d * fl, ay + dx / d * fl, d0.sp * (e.key === 'zombie' && nk > 0.5 ? 1.25 : 1), dt); e.anim = 'walk'; e.run = d0.sp > 45; e.at += dt * (6 + d0.sp * 0.12); if (d0.boss) { stuckWatch(e, dt, sm); clampWalkable(e); } break; }
+      const fl = d0.pack ? ((hash2(e.hx | 0, e.hy | 0, 4) - 0.5) * 50) : 0; const sm = steer(e, ax - dy / d * fl, ay + dx / d * fl, d0.sp * (e.key === 'zombie' && nk > 0.5 ? 1.25 : 1), dt); e.anim = 'walk'; e.run = d0.sp > 45; e.at += dt * (6 + d0.sp * 0.12); if (d0.boss) { stuckWatch(e, dt, sm); clampWalkable(e); }
+      if (e.key === 'wolf' && d > d0.range + 6) {
+        const moved = e._px499 == null ? 99 : Math.hypot(e.x - e._px499, e.y - e._py499);
+        e._px499 = e.x; e._py499 = e.y;
+        if (moved < d0.sp * dt * 0.18) e._stuck499 = (e._stuck499 || 0) + dt; else e._stuck499 = 0;
+        if (e._stuck499 > 0.9) {
+          e._stuck499 = 0;
+          let foe = null, fd = 180;
+          for (const o of G.ents) if (isFoe(e, o)) { const dd = Math.hypot(o.x - e.x, o.y - e.y); if (dd < fd) { foe = o; fd = dd; } }
+          if (foe) { e._revenge = foe; e._revengeT = 5; e._tgt = foe; e.state = 'chase'; }
+          else {
+            const away = Math.atan2(e.y - (tgt ? tgt.y : e.y), e.x - (tgt ? tgt.x : e.x)) + (Math.random() - 0.5) * 1.2;
+            e.hx = e.x + Math.cos(away) * 140; e.hy = e.y + Math.sin(away) * 140;
+            e.state = 'return'; e.aggroed = false; e._tgt = null;
+          }
+        }
+      }
+      break; }
   }
   // a chasing boss that is still closing must look like it's walking, not idling in place
   if (d0.boss && e.atk <= 0 && e.busy <= 0 && e.charge <= 0 && e.state === 'chase' && d > d0.range + 4) e.anim = 'walk';
@@ -7764,6 +7802,8 @@ function wheelFreeReady() {
   return !w.lastFree || now >= w.lastFree + WHEEL_DAY;
 }
 function wheelAdReady() {
+  // 4.9.9: standalone builds have no real rewarded ad, so the extra spin is not granted for free.
+  if (typeof PLATFORM !== 'undefined' && PLATFORM && PLATFORM.name === 'local') return false;
   const w = wheelEnsure(), now = Date.now();
   if (now < w.lastAd || now < w.lastFree || now < (w.seen || 0)) return false;
   if (wheelFreeReady()) return false;
@@ -8169,10 +8209,11 @@ function sleepBed() {
 // ---------- stash ----------
 const stashCap = () => 12 + (G.base.up.stash ? 12 : 0);
 function invSpace(id) { const st = stackOf(id); let n = 0; for (let i = 0; i < invCap(); i++) { const s = G.inv[i]; if (!s) n += st; else if (s.id === id) n += st - s.n; } return n; }
-function stashPut(idx) { const sl = G.inv[idx]; if (!sl) return; const S = G.base.stash; let e = S.find(s => s.id === sl.id); if (!e) { if (S.length >= stashCap()) { UI.toast(T('stashFull'), 'red'); ev('deny'); return; } e = { id: sl.id, n: 0 }; S.push(e); }
+function stashPut(idx) { const sl = G.inv[idx]; if (!sl) return; const S = G.base.stash; const keepDur = sl.dur != null;
+  let e = keepDur ? null : S.find(s => s.id === sl.id && s.dur == null); if (!e) { if (S.length >= stashCap()) { UI.toast(T('stashFull'), 'red'); ev('deny'); return; } e = { id: sl.id, n: 0 }; if (keepDur) e.dur = sl.dur; S.push(e); }
   e.n += sl.n; G.inv[idx] = null; if (G.armor && !invHas(G.armor)) G.armor = null; ev('pickup'); UI.refresh(); saveSoon(); }
 function stashTake(k) { const S = G.base.stash, e = S[k]; if (!e) return; const n = Math.min(e.n, invSpace(e.id)); if (n <= 0) { UI.toast(T('invFull'), 'red'); ev('deny'); return; }
-  invAdd(e.id, n); e.n -= n; if (e.n <= 0) S.splice(k, 1); ev('pickup'); UI.refresh(); saveSoon(); }
+  invAdd(e.id, n, e.dur); e.n -= n; if (e.n <= 0) S.splice(k, 1); ev('pickup'); UI.refresh(); saveSoon(); }
 
 // ---------- crafting ----------
 const RECIPES = [
@@ -9297,7 +9338,7 @@ class SoundEngine {
     this.windG.gain.setTargetAtTime((0.04 + 0.04 * a.night + 0.05 * (a.wind || 0.4)) * 0.5 * (a.inside ? 0.4 : 1), w, 0.4); if (this.rainG) this.rainG.gain.setTargetAtTime(0.1 * (a.rain || 0) * (a.inside ? 0.45 : 1), w, 0.8);
     this.fireG.gain.setTargetAtTime(0.16 * Math.max(a.fire, a.barrel * 0.6) * (a.inside ? 0.4 : 1), w, 0.3); this.fireP.pan.setTargetAtTime(a.fire > a.barrel ? -a.firePan * 0.7 : 0, w, 0.3);
     this.waterG.gain.setTargetAtTime(0.14 * a.water, w, 0.4); this.waterP.pan.setTargetAtTime(-a.waterPan * 0.7, w, 0.4);
-    if (!this.offline) this.scheduleAmbient(this.ac.currentTime, this.ac.currentTime + 1.2, () => this.amb); }
+    if (!this.offline) this.scheduleAmbient(this.ac.currentTime, this.ac.currentTime + 4.0, () => this.amb); }
   scheduleAmbient(t0, t1, ambAt) {
     const r = this.r; let t = Math.max(t0, this.ambUntil);
     while (t < t1) {
@@ -9516,7 +9557,7 @@ const KIT = {
 </script>
 <script>
 'use strict';
-const GAME_VER = '4.9.8';
+const GAME_VER = '4.9.9';
 // ===== DOM UI: HUD, objectives, compass, hotbar, inventory, journal, trader, bestiary, settings, menu, welcome, death screen =====
 const SVG = { food: ico('meat'), play2: ico('tv'), shield: ico('shield', 'shield'), bag: ico('bag'), book: ico('book'), skull: ico('skull'), gear: ico('gear'), sndOn: ico('sndOn'), sndOff: ico('sndOff'), pause: ico('pause'), play: ico('play'),
   heart: ico('heart'), coin: ico('coin', 'coin'), ammo: ico('ammo', 'ammo'), trash: ico('trash'), signal: ico('signal'), sword: ico('knife'), moon: ico('moon'), sun: ico('sun'), hand: ico('hand'), star: ico('star'), close: ico('close'), map: ico('map'), skill: ico('skill'), wheel: ico('wheel') };
@@ -9810,7 +9851,7 @@ const UI = {
     b.querySelectorAll('[data-a]').forEach(e => e.onclick = () => { const a = e.dataset.a; ev('click');
       if (a === 'equip') { G.armor = s.id; ev('equip'); } else if (a === 'unequip') G.armor = null; else if (a === 'use') useConsumable(s.id); else if (a === 'ammo') { G.ammoActive = s.id; ev('click'); UI.toast(T('ammoSet') + ': ' + NM(it), 'gold'); }
       else if (a === 'hot') { const to = G.inv.findIndex((x, k) => k < HOTBAR && !x); const t2 = to >= 0 ? to : G.sel; [G.inv[t2], G.inv[UI.sel]] = [G.inv[UI.sel], G.inv[t2]]; UI.sel = t2; G.sel = t2; }
-      else if (a === 'drop') { const id = s.id, n = s.n; G.inv[UI.sel] = null; if (G.armor === id && !invHas(id)) G.armor = null; dropItem(id, n, G.player.x + 14, G.player.y + 4).age = -1.5; ev('trash'); }
+      else if (a === 'drop') { const id = s.id, n = s.n; G.inv[UI.sel] = null; if (G.armor === id && !invHas(id)) G.armor = null; { const dropped = dropItem(id, n, G.player.x + 14, G.player.y + 4); dropped.age = -1.5; if (s.dur != null) dropped.dur = s.dur; } ev('trash'); }
       UI.refresh(); UI.renderInv(); saveSoon(); });
   },
   // ---------- journal ----------
@@ -10605,7 +10646,7 @@ function updateMount(dt, inp) {
   } else { e.anim = 'idle'; e.at += dt * 2; }
   p.x = e.x; p.y = e.y; p.dir = e.dir; p.flip = e.flip; p.anim = 'sit'; p.at += dt * 2;
   if (p.attackT > 0) { p.attackT -= dt; if (p.attackT < 1e-4) p.attackT = 0; }
-  for (let i = G.ents.length - 1; i >= 0; i--) { const e2 = G.ents[i]; if (e2.kind !== 'drop' || e2.age < 0.5) continue; if (Math.hypot(e2.x - p.x, e2.y - p.y) < 20) { if (invAdd(e2.item, e2.n)) { if (e2.id) { G.picked = G.picked || {}; G.picked[e2.id] = G.day; } G.ents.splice(i, 1); ev('pickup', e2.x, e2.y); UI.toast('+' + NM(ITEMS[e2.item]), 'r' + ITEMS[e2.item].r); UI.refresh(); } } }
+  for (let i = G.ents.length - 1; i >= 0; i--) { const e2 = G.ents[i]; if (e2.kind !== 'drop' || e2.age < 0.5) continue; if (Math.hypot(e2.x - p.x, e2.y - p.y) < 20) { if (invAdd(e2.item, e2.n, e2.dur)) { if (e2.id) { G.picked = G.picked || {}; G.picked[e2.id] = G.day; } G.ents.splice(i, 1); ev('pickup', e2.x, e2.y); UI.toast('+' + NM(ITEMS[e2.item]), 'r' + ITEMS[e2.item].r); UI.refresh(); } } }
   return true;
 }
 
@@ -17395,7 +17436,7 @@ async function boot() {
     if (!G.hidden) { step(dt); if (!PG3D.frame()) render(); UI.frame(); }
     PGQuality.tick(raw);
     if (FPS) FPS.tick(raw, performance.now() - w0);
-    if (window.SND && G.amb && G.t - lastAmb > 0.4) { lastAmb = G.t; SND.ambience(G.amb, G.t); }
+    if (window.SND && G.amb && G.t - lastAmb > 0.25) { lastAmb = G.t; SND.ambience(G.amb, G.t); }
     if (window.SND && G.uiOpen === 'wheel' && typeof SND.tickWheelMusic === 'function') SND.tickWheelMusic();
     requestAnimationFrame(loop); };
   requestAnimationFrame(loop);
@@ -17438,7 +17479,12 @@ function setupInput() {
   document.addEventListener('contextmenu', (e) => e.preventDefault());
   document.addEventListener('gesturestart', (e) => e.preventDefault());
 }
-function unlockAudio() { if (RECORD) return; try { if (!window.SND) { const ac = new (window.AudioContext || window.webkitAudioContext)(); window.SND = new SoundEngine(ac, 7, false); } applyAudioState(); } catch (e) { console.warn(e); } }
+function unlockAudio() { if (RECORD) return; try { if (!window.SND) { const ac = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'playback' }); window.SND = new SoundEngine(ac, 7, false); } if (window.SND && window.SND.ac && window.SND.ac.state === 'suspended' && !UI.muted) window.SND.ac.resume().catch(()=>{}); applyAudioState(); } catch (e) { console.warn(e); } }
+// 4.9.9: menu music. Unlock on the first gesture anywhere, menu buttons included (browsers forbid audio before a gesture).
+(function menuAudio499(){
+  const kick=()=>{ unlockAudio(); };
+  for (const evn of ['pointerdown','touchstart','keydown']) addEventListener(evn, kick, {capture:true, passive:true});
+})();
 let pgBackground = false;
 function applyAudioState() {
   const sound=window.SND;
@@ -27265,6 +27311,10 @@ const V1816 = { frz: { n: 0, run: 0, on: true }, leg: { v: new Set(), c: new Set
     if (e === G.mount || e.companion || e.tame || e.follow || e.caged) return true;
     if (e.wave || e.raid || e.roamer || e.nightBoss || e.arcEsc || (e.id && /^arcesc/.test(e.id))) return true; // attackers that come from off screen
     if (G.scene !== WORLD) return true;                     // interiors are small, caves keep their own pacing
+    // 4.9.9: the 3D view shows much farther than the old 2D camera rect, so enemies on screen were frozen.
+    const p=G.player, R=(PGQuality.current.far||400)*1.35;
+    if (p && Math.hypot(e.x-p.x,e.y-p.y) < R) return true;
+    if (e.hit > 0) return true;
     if (vrF !== G.frame) { vrF = G.frame; vr = viewRect(70); }
     return e.x > vr[0] && e.x < vr[2] && e.y > vr[1] - 30 && e.y < vr[3] + 40;
   }
@@ -32039,7 +32089,7 @@ const PGGraphics = (() => {
     function begin(cam,ratio){
       camera=cam;air=heavens();choose();
       const world=G.scene===WORLD,tier=PGQuality.tier,L=new Float32Array(16);let n=0;handLight=0;
-      put('3f','quality',PGQuality.current.far,tier,PGQuality.current.detail);
+      put('3f','quality',PGQuality.current.far*1.28,tier,PGQuality.current.detail); // 4.9.9: fog ends farther so distant enemies stay readable
       const dark=world?air.night:G.scene.dark?1:0;
       if(tier){
         const px=G.player.x,py=G.player.y,list=world?CH.map.values():[G.scene],near=[];
@@ -33188,7 +33238,50 @@ const PGActors=(()=>{
     const type=id==='pistol'?2:id==='rifle'||id==='goldrifle'||id==='glauncher'?3:1;
     grasp(m,c,type,angle,.89,x,y,z,true,eye);
   }
-  return {player,hands,grip3D};
+
+  // 4.9.9: first-person muzzle in world space, matching the view-model barrel tip.
+  function muzzle499(p,state,ratio,cam){
+    const item=heldId();
+    const aspect=clamp(ratio,.32,2.6),scale=Math.min(.92,aspect*1.35);
+    const gun=ITEMS[item]?.w?.gun,bow=/bow/.test(item),pole=item==='rod'||item==='staff';
+    const longGun=item==='rifle'||item==='goldrifle'||item==='glauncher';
+    const type=item==='pistol'?2:longGun?3:bow||pole||ITEMS[item]?.w?.melee||item==='torch'?1:0;
+    const ox=type?-.61:0,oy=type?-1.46:-1.1,oz=type?.29:.54;
+    const atkOn=p.attackT>0;
+    const W=state.wind493||0,H=state.strike493||0,K=state.recoil493||0;
+    const punch=(H*3.3-W*1.1),lift=(W*1.55-H*1.25),side=(W*.7-H*1.9);
+    const hit=atkOn?(gun?0:Math.sin((p.atkP||0)*Math.PI)):0;
+    const reach=atkOn?(bow?hit*1.22:gun?-hit*.85:hit*3.6):0;
+    const drive=reach+punch-K*1.05;
+    const swing=Math.sin(state.phase)*state.pace;
+    const x=Math.min(6.35,aspect*4.22)+swing*.14*scale+side*scale;
+    const yaw=-Math.min(bow?.41:.22,(bow?.32:.16)*aspect);
+    const z=-4.79+.15*swing+Math.sin(G.t*2.2)*.065+reach*.32-.22*state.bend+lift+K*.2;
+    const tilt=atkOn?(bow?.085+hit*.045:gun?-.06-hit*.12:.045+hit*.62):(gun?-.06:bow?.085:.045);
+    const zoom=bow?.586:longGun?.81:.77;
+    const tips={pistol:[0,-6.6,2.4],rifle:[0,-13.1,1.9],goldrifle:[0,-13.1,1.9],glauncher:[0,-10.1,1.45],shortbow:[0,-1.2,6.2],hunterbow:[0,-1.2,6.4],magicbow:[0,-1.2,6.4]};
+    const tip=tips[item]||[0,-8,2];
+    // hand pose
+    const hx=x, hy=-11.2-drive, hz=z, hyaw=yaw-side*.05;
+    const px=hx+ox*Math.cos(hyaw)-oy*Math.sin(hyaw);
+    const py=hy+ox*Math.sin(hyaw)+oy*Math.cos(hyaw);
+    const pz=hz+oz*scale;
+    const size=scale*zoom;
+    const a=Math.cos(tilt),b=Math.sin(tilt);
+    const lx=tip[0]*size, ly=tip[1]*size, lz=tip[2]*size;
+    const v=ly*a-lz*b, h=ly*b+lz*a;
+    const C=Math.cos(hyaw),S=Math.sin(hyaw);
+    const X=px+lx*C-v*S, Y=py+lx*S+v*C, Z=pz+h*scale;
+    const lensW=Math.min(1.56,1.95*ratio), fk=1.48/lensW;
+    const cy=cam.yaw, cp=Math.cos(cam.pitch), sp=Math.sin(cam.pitch);
+    const right=[Math.cos(cy),Math.sin(cy),0];
+    const front=[Math.sin(cy)*cp,-Math.cos(cy)*cp,sp];
+    const up=[-Math.sin(cy)*sp,Math.cos(cy)*sp,cp];
+    const eye=cam.eye;
+    const lat=X*fk, fwd=-Y, vert=Z*fk;
+    return [eye[0]+lat*right[0]+fwd*front[0]+vert*up[0], eye[1]+lat*right[1]+fwd*front[1]+vert*up[1], eye[2]+lat*right[2]+fwd*front[2]+vert*up[2]];
+  }
+  return {player,hands,grip3D,muzzle499};
 })();
 </script>
 <script>
@@ -33591,7 +33684,7 @@ const PGWorld = (()=>{
   function shadeMap(c){
     const S=CS;
     if(!scratch){scratch=document.createElement('canvas');scratch.width=scratch.height=S}
-    const b=scratch.getContext('2d',{willReadFrequently:true});
+    const b=scratch.getContext('2d') /* 4.9.9: willReadFrequently made every readback ~1 s on Chrome (software canvas) */;
     b.setTransform(1,0,0,1,0,0);b.imageSmoothingEnabled=true;b.drawImage(c.ground,0,0,S,S);
     b.translate(-c.x,-c.y);
     // Contact darkening only. Real shadows come from the light.
@@ -33747,7 +33840,9 @@ const PGWorld = (()=>{
   // Ground colour under a point, so blades grow out of the pixels they stand on.
   function turf(map,c,x,y){
     const i=clamp(x-c.x|0,0,CS-1),j=clamp(y-c.y|0,0,CS-1),o=(j*CS+i)*4;
-    return c.pgKind[j*CS+i]===1?[map.data[o]/255,map.data[o+1]/255,map.data[o+2]/255]:null;
+    if(c.pgKind[j*CS+i]!==1)return null;
+    if(!map||!map.data)return [.30,.48,.22];
+    return [map.data[o]/255,map.data[o+1]/255,map.data[o+2]/255];
   }
   // A tuft of flat square-cut blades: dark at the root, sunlit at the tip.
   function grass(m,x,y,r,base,high=1){
@@ -33930,9 +34025,174 @@ const PGWorld = (()=>{
       Math.abs(x-b.x-b.door)<12&&Math.abs(y-b.y-b.h)<9)return false;
     return true;
   }
+  // 4.9.9: shade the ground on the GPU. getImageData readbacks stalled chunk baking for hundreds of ms.
+  let shadeProg=null,shadeFB=null,shadeBuf=null,shadeGround=null,shadeMarks=null,shadeField=null,shadeSolid=null,shadeOut=null;
+  function shadeCompile(gl,type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(s));return s}
+  function shadeSetup(gl){
+    if(shadeProg)return;
+    const vs='attribute vec2 p;varying vec2 uv;void main(){uv=p*.5+.5;gl_Position=vec4(p,0.,1.);}';
+    const fs=`precision highp float;varying vec2 uv;
+uniform sampler2D ground,marks,field,solid;
+uniform vec2 origin;uniform float wet,hasMarks;
+float hash(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+float pick4(float t){float i=floor(t*4.);return i<.5?.80:i<1.5?.90:i<2.5?.98:1.06;}
+float pick5(float t){float i=floor(t*5.);return i<.5?.86:i<1.5?.93:i<2.5?1.:i<3.5?1.05:1.11;}
+float pick6(float t){float i=floor(t*6.);return i<.5?.82:i<1.5?.91:i<2.5?.97:i<3.5?1.02:i<4.5?1.08:1.17;}
+float grass6(float i){return i<.5?.74:i<1.5?.85:i<2.5?.95:i<3.5?1.04:i<4.5?1.16:1.31;}
+float soil6(float t){float i=floor(t*6.);return i<.5?.76:i<1.5?.87:i<2.5?.95:i<3.5?1.03:i<4.5?1.12:1.24;}
+float fieldAt(vec2 px){
+  vec2 g=px/4.;vec2 i=floor(g-.125);vec2 f=clamp(g-.125-i,0.,1.);
+  vec2 t=(i+.5)/129.;
+  float a=texture2D(field,t).r,b=texture2D(field,t+vec2(1./129.,0.)).r;
+  float c=texture2D(field,t+vec2(0.,1./129.)).r,d=texture2D(field,t+vec2(1./129.)).r;
+  return (mix(mix(a,b,f.x),mix(c,d,f.x),f.y)-.5)/4.;
+}
+void main(){
+  vec2 px=uv*512.;
+  vec2 wp=origin+floor(px);
+  float n1=hash(wp),n2=hash(floor(wp/2.)+3.1),n4=hash(floor(wp/4.)+7.7);
+  float v=-1.;
+  if(wet>.5)v=fieldAt(px);
+  float sv=texture2D(solid,(floor(px/4.)+.5)/128.).r*255.;
+  if(v>0.&&sv>1.5&&sv<2.5){gl_FragColor=vec4(126./255.,112./255.,78./255.,(150.-110.*min(1.,v/.09))/255.);return;}
+  vec2 j=clamp(px+vec2(floor((n2-.5)*4.4),floor((n4-.5)*4.4)),vec2(.5),vec2(511.5))/512.;
+  vec3 src=texture2D(ground,j).rgb*255.;
+  float r=src.r,g=src.g,l=src.b;
+  float L=r*.3+g*.59+l*.11,hi=max(r,max(g,l)),lo=min(r,min(g,l));
+  float t=n1*.5+n2*.3+n4*.2;
+  if(hasMarks>.5){
+    vec4 mk=texture2D(marks,uv)*255.;
+    float wear=n4*.5+n2*.35+n1*.15;
+    if(mk.a>120.&&hi-lo<34.){
+      if(mk.r>150.&&wear<.74){float k=pick4(t);gl_FragColor=vec4(vec3(196.,172.,112.)*k/255.,1.);return;}
+      if(mk.g>150.&&wear<.60){float k=pick4(t);gl_FragColor=vec4(vec3(158.,155.,145.)*k/255.,1.);return;}
+      if(mk.b>150.&&wear<.70){float k=pick6(n1);gl_FragColor=vec4(vec3(112.,105.,92.)*k/255.,1.);return;}
+      if(mk.r>60.&&mk.r<150.){r=61.;g=61.;l=62.;L=r*.3+g*.59+l*.11;hi=max(r,max(g,l));lo=min(r,min(g,l));}
+    }
+  }
+  vec3 col;
+  if(v>-.03&&v<=0.&&hi-lo>9.&&n4*.45+n2*.3+n1*.25<1.12+v/.022){
+    float w=v>-.0035?.70:v>-.007?.85:1.;
+    col=vec3(214.,190.,132.)*pick5(t)*w;
+  }else if(g>r*1.03&&g>l*1.12){
+    float level=min(5.,max(0.,floor((t-.5)*7.4+2.5)));
+    float dim=min(1.28,max(.5,(L+(n2-.5)*9.)/77.));
+    float k=grass6(level);
+    float dry=min(1.,max(0.,(r/max(g,.001)-.72)*3.2));
+    col=vec3(((66.+44.*dry)*.70+r*1.08*.30)*k*dim,((117.-6.*dry)*.70+g*1.12*.30)*k*dim,((50.+4.*dry)*.70+l*1.16*.30)*k*dim);
+  }else if(hi-lo<20.){
+    float k=pick6(t);if(n1>.972)k=1.42;else if(n1<.02)k=.66;
+    float q0=floor((L+(n2-.5)*5.)/9.+.5)*9.*1.2/max(L,.001);
+    float a=(r+g+l)/3.*k*q0;
+    col=vec3((r*k*q0+a*2.)/3.*1.01,(g*k*q0+a*2.)/3.,(l*k*q0+a*2.)/3.*.975);
+  }else{
+    float k=soil6(t);if(n2>.975)k*=1.22;
+    float q0=floor((L+(n4-.5)*8.)/10.+.5)*10.*1.3/max(L,.001);
+    col=vec3(r*k*q0*1.04,g*k*q0,l*k*q0*.9);
+  }
+  gl_FragColor=vec4(col/255.,1.);
+}`;
+    const pr=gl.createProgram();gl.attachShader(pr,shadeCompile(gl,gl.VERTEX_SHADER,vs));gl.attachShader(pr,shadeCompile(gl,gl.FRAGMENT_SHADER,fs));gl.linkProgram(pr);
+    if(!gl.getProgramParameter(pr,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(pr));
+    shadeProg=pr;
+    shadeBuf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,shadeBuf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+    const tex=(w,h,data,nearest)=>{const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,nearest?gl.NEAREST:gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,nearest?gl.NEAREST:gl.LINEAR);if(data)gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,data);else gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);return t};
+    shadeGround=tex(512,512,null,false);shadeMarks=tex(512,512,null,false);shadeField=tex(129,129,null,true);shadeSolid=tex(128,128,null,true);
+    shadeOut=tex(512,512,null,false);
+    shadeFB=gl.createFramebuffer();
+  }
+  function roadMarksCanvas(c){
+    if(typeof roadLines!=='function')return null;
+    const lines=roadLines(c);if(!lines.length)return null;
+    if(!paint){paint=document.createElement('canvas');paint.width=paint.height=CS}
+    const b=paint.getContext('2d');
+    b.setTransform(1,0,0,1,0,0);b.clearRect(0,0,CS,CS);b.translate(-c.x,-c.y);b.lineJoin='round';
+    const path=(l,o)=>{b.beginPath();for(let i=0;i<l.length;i++){const p=l[Math.max(0,i-1)],q=l[Math.min(l.length-1,i+1)],n=Math.hypot(q[0]-p[0],q[1]-p[1])||1,x=l[i][0]-(q[1]-p[1])/n*o,y=l[i][1]+(q[0]-p[0])/n*o;i?b.lineTo(x,y):b.moveTo(x,y)}};
+    const line=(w,col,o=0)=>{b.lineWidth=w;b.strokeStyle=col;for(const l of lines){path(l,o);b.stroke()}};
+    line(ROAD_HW*2+11,'rgb(0,0,255)');line(ROAD_HW*2-3,'rgb(0,0,0)');
+    for(const s of [-1,1])line(1.7,'rgb(0,255,0)',s*(ROAD_HW-6));
+    line(6,'rgb(100,0,0)');
+    if(lines.length>1)line(ROAD_HW*2-16,'rgb(0,0,0)');
+    line(6,'rgb(100,0,0)');
+    b.setLineDash([17,15]);b.lineWidth=2.7;b.strokeStyle='rgb(255,0,0)';
+    for(const l of lines){const h=Math.abs(l[1][0]-l[0][0])>Math.abs(l[1][1]-l[0][1]);b.lineDashOffset=((l[0][h?0:1]%32)+32)%32;path(l,0);b.stroke()}
+    b.setLineDash([]);
+    return paint;
+  }
+  function shadeOnGPU(c,gpu){
+    const gl=gpu.gl,S=CS;
+    try{shadeSetup(gl)}catch(err){console.warn('shade gpu',err);const map=shadeMap(c);kindFromMap(c,map);return gpu.texture(map,true,true)}
+    if(!scratch){scratch=document.createElement('canvas');scratch.width=scratch.height=S}
+    const b=scratch.getContext('2d');
+    b.setTransform(1,0,0,1,0,0);b.imageSmoothingEnabled=true;b.drawImage(c.ground,0,0,S,S);
+    b.translate(-c.x,-c.y);
+    const low=PGQuality.tier===0;
+    b.fillStyle=low?'rgba(16,24,22,.30)':'rgba(16,24,22,.26)';
+    for(const t of c.trees){
+      if(low)b.fillRect(t.x-12,t.y-24,42,28);
+      b.fillRect(t.x-9,t.y-8,18,16);b.fillRect(t.x-7,t.y-10,14,20);
+    }
+    for(const o of c.objs){
+      if(o.b){const a=o.b;b.fillRect(a.x-4,a.y-4,a.w+8,a.h+8);continue}
+      if(!o.shadow||o.shadow<3||!low)continue;
+      const r=Math.min(o.shadow,35);b.fillRect(o.x-r*.7,o.y-r*.5,r*1.6,r*.8);
+    }
+    const marks=roadMarksCanvas(c);
+    const wet=c.hasWater&&c.WF;
+    const F=c.WF,N=CG+1;
+    const fd=new Uint8Array(N*N*4);
+    if(wet)for(let i=0;i<N*N;i++){fd[i*4]=Math.round(clamp(F[i]*4+.5,0,1)*255);fd[i*4+3]=255}
+    const sd=new Uint8Array(CG*CG*4);
+    for(let i=0;i<CG*CG;i++){sd[i*4]=c.solid[i];sd[i*4+3]=255}
+    const prevProg=gl.getParameter(gl.CURRENT_PROGRAM),prevFB=gl.getParameter(gl.FRAMEBUFFER_BINDING);
+    gl.bindTexture(gl.TEXTURE_2D,shadeGround);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,scratch);
+    if(marks){gl.bindTexture(gl.TEXTURE_2D,shadeMarks);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,marks)}
+    gl.bindTexture(gl.TEXTURE_2D,shadeField);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,N,N,0,gl.RGBA,gl.UNSIGNED_BYTE,fd);
+    gl.bindTexture(gl.TEXTURE_2D,shadeSolid);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,CG,CG,0,gl.RGBA,gl.UNSIGNED_BYTE,sd);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,shadeFB);
+    const out=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,out);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,S,S,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,out,0);
+    gl.viewport(0,0,S,S);
+    gl.disable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.disable(gl.CULL_FACE);
+    gl.useProgram(shadeProg);
+    gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,shadeGround);gl.uniform1i(gl.getUniformLocation(shadeProg,'ground'),0);
+    gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,shadeMarks);gl.uniform1i(gl.getUniformLocation(shadeProg,'marks'),1);
+    gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,shadeField);gl.uniform1i(gl.getUniformLocation(shadeProg,'field'),2);
+    gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,shadeSolid);gl.uniform1i(gl.getUniformLocation(shadeProg,'solid'),3);
+    gl.uniform2f(gl.getUniformLocation(shadeProg,'origin'),c.x,c.y);
+    gl.uniform1f(gl.getUniformLocation(shadeProg,'wet'),wet?1:0);
+    gl.uniform1f(gl.getUniformLocation(shadeProg,'hasMarks'),marks?1:0);
+    gl.bindBuffer(gl.ARRAY_BUFFER,shadeBuf);
+    const loc=gl.getAttribLocation(shadeProg,'p');
+    for(let i=0;i<3;i++)gl.disableVertexAttribArray(i);gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
+    gl.drawArrays(gl.TRIANGLES,0,3);
+    gl.bindTexture(gl.TEXTURE_2D,out);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,prevFB);
+    gl.viewport(0,0,gl.drawingBufferWidth,gl.drawingBufferHeight);
+    gl.enable(gl.DEPTH_TEST);
+    gl.activeTexture(gl.TEXTURE0);
+    if(prevProg)gl.useProgram(prevProg);
+    // restore vertex attrib layout used by the world renderer (3 attributes, stride 32)
+    for(let i=0;i<3;i++)gl.enableVertexAttribArray(i);
+    kindApprox(c);
+    return out;
+  }
+  function kindApprox(c){
+    const S=CS,kind=c.pgKind=new Uint8Array(S*S);
+    for(let y=0;y<S;y++)for(let x=0;x<S;x++){
+      const sol=c.solid[(y>>2)*CG+(x>>2)];
+      if(sol===2){kind[y*S+x]=9;continue}
+      const wx=c.x+x,wy=c.y+y;
+      kind[y*S+x]=roadDist(wx,wy)<ROAD_HW+7?3:1;
+    }
+  }
+  function kindFromMap(c,map){}
+
   function bake(c,gpu){
     const m=new PGMesh(), boxes=[],cards=[],detail=new PGMesh(),parts=[];
-    c.pgDirty=false;c.pgLamps=[];const map=shadeMap(c);
+    c.pgDirty=false;c.pgLamps=[];const map=shadeOnGPU(c,gpu);
     const coll=(x,y,w,d,z,top)=>boxes.push([x,y,x+w,y+d,z,top]);
     for(const t of c.trees){tree(m,t,coll);parts.push(PGDamage.object(t))}
     for(const b of c.blds)if(b.factory)house(m,b,coll);else PGStructure.draw(m,b,null,coll,parts);
@@ -34057,7 +34317,7 @@ const PGWorld = (()=>{
     const S=pack(m.data,c,0),T=pack(detail.data,c,thin),solid=gpu.buffer(S.data),fine=gpu.buffer(T.data);
     solid.cells=S.cells;fine.cells=T.cells;
     return {c,boxes,cards,parts,terrain:gpu.buffer(groundMesh(c)),solid,
-      detail:fine,tex:gpu.texture(map,true,true)};
+      detail:fine,tex:(map&&map.data)?gpu.texture(map,true,true):map};
   }
   function release(batch,gl){
     for(const k of ['terrain','solid','detail'])gl.deleteBuffer(batch[k].id);
@@ -36951,6 +37211,26 @@ const PG3D = (()=>{
       if(!['dust','splash','blood','ember','coin','heart','icon','muzzle','tracer'].includes(s.k))continue;
       const k=clamp(s.life/(s.max||1),0,1);
       if(s.k==='tracer'){
+        if(!cam.body && !m.third && PGActors.muzzle499 && /^(pistol|rifle|goldrifle|glauncher|shortbow|hunterbow|magicbow)$/.test(heldId()||'')){
+          const mz=PGActors.muzzle499(G.player,m,(cv=>{return cv.cssW/cv.cssH})(computeView()),cam);
+          const tx=s.x2, ty=s.y2, tz=H(tx,ty)+12;
+          const dx=tx-mz[0], dy=ty-mz[1], dz=tz-mz[2], len=Math.hypot(dx,dy,dz)||1;
+          const yaw=Math.atan2(dy,dx), pitch=Math.atan2(dz,Math.hypot(dx,dy));
+          dyn.pose(mz[0],mz[1],mz[2],yaw);
+          // box along the shot, pitched toward the target
+          const start=dyn.data.length;
+          dyn.box(len/2,0,0,len,.42,.38,0xffba58);
+          const cp=Math.cos(pitch),sp=Math.sin(pitch),cy=Math.cos(yaw),sy=Math.sin(yaw);
+          for(let i=start;i<dyn.data.length;i+=8){
+            const rx=dyn.data[i]-mz[0], ry=dyn.data[i+1]-mz[1], lz=dyn.data[i+2]-mz[2];
+            const along=rx*cy+ry*sy;
+            const na=along*cp-lz*sp, nz=along*sp+lz*cp;
+            dyn.data[i]=mz[0]+rx+(na-along)*cy;
+            dyn.data[i+1]=mz[1]+ry+(na-along)*sy;
+            dyn.data[i+2]=mz[2]+nz;
+          }
+          continue;
+        }
         const a=Math.atan2(s.y2-s.y,s.x2-s.x),d=Math.hypot(s.x2-s.x,s.y2-s.y);
         dyn.pose(s.x,s.y+12,H(s.x,s.y+12)+15,a);dyn.box(d/2,0,0,d,.45,.4,0xffba58);continue;
       }
@@ -36970,6 +37250,13 @@ const PG3D = (()=>{
     const [x,y]=cam.eye,cs=Math.cos(m.yaw),sn=Math.sin(m.yaw),out=G.scene===WORLD;
     const q=PGQuality.current;
     const fov=Math.atan(ratio/Math.min(1.56,1.95*ratio)),sine=Math.sin(fov),cosine=Math.cos(fov);
+    function visibleActor499(a,b,r=0){
+      const dx=a-x,dy=b-y,far=q.far*1.35;
+      if(dx*dx+dy*dy>(far+r)*(far+r))return false;
+      if(Math.abs(cam.pitch)>.58)return true;
+      const front=dx*sn-dy*cs,side=Math.abs(dx*cs+dy*sn);
+      return front>=-r-26&&side*cosine<front*sine+r+38;
+    }
     function visible(a,b,r=0){
       const dx=a-x,dy=b-y;
       if(dx*dx+dy*dy>(q.far+r)*(q.far+r))return false;
@@ -37034,7 +37321,8 @@ const PG3D = (()=>{
     }
     if(!out)for(const f of G.scene.fires||[])camp(dyn,glow,f,G.scene,m.yaw,cam.pitch,Math.hypot(f.x-x,f.y-y));
     for(const e of G.ents){
-      if(e===p||e===G.mount&&!cam.body||!visible(e.x,e.y,26))continue;
+      const actor499=e.kind==='enemy'||e.kind==='npc'||e.kind==='pet';
+      if(e===p||e===G.mount&&!cam.body||!(actor499?visibleActor499(e.x,e.y,26):visible(e.x,e.y,26)))continue;
       const d=Math.hypot(e.x-x,e.y-y),z=S.ground(e.x,e.y);
       if(d<q.actor&&e.kind!=='drop'){
         dyn.pose(e.x,e.y,z+.18);
@@ -38130,6 +38418,331 @@ const PGLife=(()=>{
       };
       setTimeout(show, 2500);
     }
+    return r;
+  };
+})();
+</script>
+<script>
+'use strict';
+// ===== 4.9.9 pass 2: 3D voxel previews in the Bestiary (all 4 tabs), the character select («Кто ты?») and the quest dialog photos =====
+// One shared offscreen target on the GAME'S OWN WebGL context (a framebuffer), so no extra WebGL context is ever created.
+// Every entry+pose is rendered once, copied into a small 2D canvas and cached; the UI only blits cached pictures.
+const PGPreview499 = (() => {
+  const SIZE = 224;
+  const cache = new Map();
+  let gl = null, prog = null, fb = null, tex = null, rb = null, vbo = null, U = null, A = null, broken = false, deriv = false;
+  const VS = 'attribute vec3 point;attribute vec3 color;uniform highp vec3 eye,rightV,upV,front;uniform highp vec2 lens;varying mediump vec3 rgb;varying highp vec3 rel;' +
+    'void main(){vec3 d=point-eye;float z=dot(d,front);vec2 xy=vec2(dot(d,rightV),dot(d,upV))*lens;gl_Position=vec4(xy,1.00133*z-0.80053,max(z,0.0001));rgb=color;rel=d;}';
+  const FS = (d) => (d ? '#extension GL_OES_standard_derivatives : enable\n' : '') + 'precision mediump float;varying mediump vec3 rgb;varying highp vec3 rel;void main(){' +
+    (d ? 'vec3 n=normalize(cross(dFdx(rel),dFdy(rel))+vec3(0.,0.,.000001));if(dot(n,rel)>0.)n=-n;float lit=.78+.34*max(dot(n,normalize(vec3(-.35,.62,.7))),0.);' : 'float lit=1.;') +
+    'vec3 c=clamp(rgb*lit*1.06,0.,1.);c=pow(c,vec3(.92));gl_FragColor=vec4(c,1.);}';
+  function context() {
+    const cv = document.getElementById('pg-world');
+    if (!cv) return null;
+    const g = cv.getContext('webgl');
+    if (!g || g.isContextLost()) return null;
+    if (g !== gl) { gl = g; prog = null; fb = null; vbo = null; }
+    return gl;
+  }
+  function compile(type, src) {
+    const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw Error('preview shader: ' + gl.getShaderInfoLog(s));
+    return s;
+  }
+  function setup() {
+    if (!context()) return false;
+    if (prog) return true;
+    deriv = !!gl.getExtension('OES_standard_derivatives');
+    const p = gl.createProgram();
+    gl.attachShader(p, compile(gl.VERTEX_SHADER, VS));
+    gl.attachShader(p, compile(gl.FRAGMENT_SHADER, FS(deriv)));
+    gl.bindAttribLocation(p, 0, 'point'); gl.bindAttribLocation(p, 1, 'color');
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw Error('preview link: ' + gl.getProgramInfoLog(p));
+    U = {}; for (const n of ['eye', 'rightV', 'upV', 'front', 'lens']) U[n] = gl.getUniformLocation(p, n);
+    prog = p;
+    vbo = gl.createBuffer();
+    tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, SIZE, SIZE, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.LINEAR);
+    for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
+    rb = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, rb);
+    rb && gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, SIZE, SIZE);
+    fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, rb);
+    const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    if (!ok) throw Error('preview framebuffer incomplete');
+    return true;
+  }
+  // ---- geometry ----
+  function actorData(key, pose, hold) {
+    const m = new PGMesh();
+    const walk = pose === 'walk', atk = pose === 'attack';
+    const e = { key, x: 0, y: 0, dir: 'down', flip: false, anim: walk ? 'walk' : atk ? 'attack' : 'idle', at: walk ? 1.35 : atk ? 0 : 0.6,
+      atkP: atk ? 0.5 : 0, kind: 'npc', hp: 1, maxHp: 1, id: 'preview499' };
+    const def = CHARS[key];
+    const had = def && Object.prototype.hasOwnProperty.call(def, 'hold'), old = def && def.hold;
+    if (hold && def) def.hold = hold;
+    try { PGCast.actor(m, e, 0, 0, 0, null); } finally { if (hold && def) { if (had) def.hold = old; else delete def.hold; } }
+    return m.data;
+  }
+  function itemData(id, angle) {
+    const m = new PGMesh();
+    m.pose(0, 0, 0, angle == null ? -0.62 : angle);
+    PGCast.prop(m, id, 0, 0, 0, 1, 0, null, 2, true);
+    return m.data;
+  }
+  // ---- camera fit ----
+  function bounds(data) {
+    const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < data.length; i += 8) for (let k = 0; k < 3; k++) { const v = data[i + k]; if (v < b[k]) b[k] = v; if (v > b[k + 3]) b[k + 3] = v; }
+    return b;
+  }
+  function basis(yaw, pitch) {
+    const c = Math.cos(yaw), s = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+    return { right: [c, s, 0], front: [s * cp, -c * cp, sp], up: [-s * sp, c * sp, cp] };
+  }
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  // Orthographic-like fit with a mild perspective: returns eye and lens so the model fills the frame with a margin.
+  function fit(data, o) {
+    const b = bounds(data), B = basis(o.yaw, o.pitch), f = 1.5;
+    let cx = (b[0] + b[3]) / 2, cy = (b[1] + b[4]) / 2, cz = (b[2] + b[5]) / 2;
+    if (o.portrait) { // head and shoulders: aim at the upper part of the figure
+      const h = b[5] - b[2];
+      cz = b[5] - h * 0.33;
+    }
+    const pts = [];
+    for (let i = 0; i < data.length; i += 8) pts.push([data[i] - cx, data[i + 1] - cy, data[i + 2] - cz]);
+    const radius = Math.max(b[3] - b[0], b[4] - b[1], b[5] - b[2]) * 1.2 + 4;
+    let dist = radius * 2.2;
+    const proj = (d) => {
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+      for (const p of pts) {
+        const z = dot(p, B.front) + d; if (z < 0.5) return null;
+        const x = dot(p, B.right) * f / z, y = dot(p, B.up) * f / z;
+        if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      }
+      return { x0, x1, y0, y1 };
+    };
+    const fill = o.portrait ? 1.95 : (o.fill || 1.72);
+    for (let it = 0; it < 28; it++) {
+      const r = proj(dist); if (!r) { dist *= 1.3; continue; }
+      const span = Math.max(r.x1 - r.x0, r.y1 - r.y0);
+      const k = span / fill;
+      if (Math.abs(k - 1) < 0.004) break;
+      dist *= Math.pow(k, 0.85);
+    }
+    const r = proj(dist) || { x0: -1, x1: 1, y0: -1, y1: 1 };
+    // centre the projected silhouette
+    const mx = (r.x0 + r.x1) / 2 / f * dist, my = (r.y0 + r.y1) / 2 / f * dist;
+    const target = [cx + B.right[0] * mx + B.up[0] * my, cy + B.right[1] * mx + B.up[1] * my, cz + B.right[2] * mx + B.up[2] * my];
+    const eye = [target[0] - B.front[0] * dist, target[1] - B.front[1] * dist, target[2] - B.front[2] * dist];
+    return { eye, B, f };
+  }
+  // ---- GL render into the shared framebuffer ----
+  function renderGL(data, cam) {
+    const S = {
+      fb: gl.getParameter(gl.FRAMEBUFFER_BINDING), vp: gl.getParameter(gl.VIEWPORT), prog: gl.getParameter(gl.CURRENT_PROGRAM),
+      ab: gl.getParameter(gl.ARRAY_BUFFER_BINDING), blend: gl.isEnabled(gl.BLEND), depth: gl.isEnabled(gl.DEPTH_TEST), cull: gl.isEnabled(gl.CULL_FACE),
+      dm: gl.getParameter(gl.DEPTH_WRITEMASK), cc: gl.getParameter(gl.COLOR_CLEAR_VALUE), active: gl.getParameter(gl.ACTIVE_TEXTURE),
+      a0: [gl.getVertexAttrib(0, gl.VERTEX_ATTRIB_ARRAY_ENABLED), gl.getVertexAttrib(0, gl.VERTEX_ATTRIB_ARRAY_BUFFER_BINDING)],
+    };
+    try {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+      gl.viewport(0, 0, SIZE, SIZE);
+      gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true);
+      gl.depthRange(0, 1);
+      gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.useProgram(prog);
+      gl.uniform3fv(U.eye, cam.eye); gl.uniform3fv(U.rightV, cam.B.right); gl.uniform3fv(U.upV, cam.B.up); gl.uniform3fv(U.front, cam.B.front);
+      gl.uniform2f(U.lens, cam.f, cam.f);
+      gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STREAM_DRAW);
+      gl.enableVertexAttribArray(0); gl.enableVertexAttribArray(1);
+      gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 32, 0);
+      gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 32, 12);
+      gl.drawArrays(gl.TRIANGLES, 0, data.length / 8);
+      const px = new Uint8Array(SIZE * SIZE * 4);
+      gl.readPixels(0, 0, SIZE, SIZE, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      return px;
+    } finally {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, S.fb);
+      gl.viewport(S.vp[0], S.vp[1], S.vp[2], S.vp[3]);
+      gl.useProgram(S.prog);
+      gl.bindBuffer(gl.ARRAY_BUFFER, S.ab);
+      if (S.blend) gl.enable(gl.BLEND); else gl.disable(gl.BLEND);
+      if (S.depth) gl.enable(gl.DEPTH_TEST); else gl.disable(gl.DEPTH_TEST);
+      if (S.cull) gl.enable(gl.CULL_FACE); else gl.disable(gl.CULL_FACE);
+      gl.depthMask(S.dm);
+      gl.clearColor(S.cc[0], S.cc[1], S.cc[2], S.cc[3]);
+      gl.depthRange(0, .99);
+    }
+  }
+  // ---- software fallback (no GL at all): flat-shaded triangles with a z-buffer ----
+  function renderSW(data, cam) {
+    const px = new Uint8Array(SIZE * SIZE * 4), zb = new Float32Array(SIZE * SIZE).fill(Infinity), B = cam.B, f = cam.f;
+    const P = [];
+    for (let i = 0; i < data.length; i += 8) {
+      const d = [data[i] - cam.eye[0], data[i + 1] - cam.eye[1], data[i + 2] - cam.eye[2]], z = dot(d, B.front);
+      P.push([(dot(d, B.right) * f / z * .5 + .5) * SIZE, (.5 - dot(d, B.up) * f / z * .5) * SIZE, z, data[i + 3], data[i + 4], data[i + 5]]);
+    }
+    for (let t = 0; t + 2 < P.length; t += 3) {
+      const a = P[t], b = P[t + 1], c = P[t + 2];
+      if (a[2] < .5 || b[2] < .5 || c[2] < .5) continue;
+      const x0 = Math.max(0, Math.floor(Math.min(a[0], b[0], c[0]))), x1 = Math.min(SIZE - 1, Math.ceil(Math.max(a[0], b[0], c[0])));
+      const y0 = Math.max(0, Math.floor(Math.min(a[1], b[1], c[1]))), y1 = Math.min(SIZE - 1, Math.ceil(Math.max(a[1], b[1], c[1])));
+      const den = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1]); if (Math.abs(den) < 1e-9) continue;
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+        const px0 = x + .5, py0 = y + .5;
+        const w0 = ((b[1] - c[1]) * (px0 - c[0]) + (c[0] - b[0]) * (py0 - c[1])) / den, w1 = ((c[1] - a[1]) * (px0 - c[0]) + (a[0] - c[0]) * (py0 - c[1])) / den, w2 = 1 - w0 - w1;
+        if (w0 < 0 || w1 < 0 || w2 < 0) continue;
+        const z = 1 / (w0 / a[2] + w1 / b[2] + w2 / c[2]), k = y * SIZE + x;
+        if (z >= zb[k]) continue; zb[k] = z;
+        const o = k * 4; px[o] = Math.min(255, a[3] * 255 * 1.06); px[o + 1] = Math.min(255, a[4] * 255 * 1.06); px[o + 2] = Math.min(255, a[5] * 255 * 1.06); px[o + 3] = 255;
+      }
+    }
+    // software wrote top-down already; flip back so the shared flip below works
+    const out = new Uint8Array(px.length);
+    for (let y = 0; y < SIZE; y++) out.set(px.subarray((SIZE - 1 - y) * SIZE * 4, (SIZE - y) * SIZE * 4), y * SIZE * 4);
+    return out;
+  }
+  function toCanvas(px) {
+    const c = document.createElement('canvas'); c.width = c.height = SIZE;
+    const x = c.getContext('2d'), im = x.createImageData(SIZE, SIZE);
+    for (let y = 0; y < SIZE; y++) { const src = (SIZE - 1 - y) * SIZE * 4, dst = y * SIZE * 4; im.data.set(px.subarray(src, src + SIZE * 4), dst); }
+    x.putImageData(im, 0, 0);
+    return c;
+  }
+  function picture(key, build, o) {
+    if (cache.has(key)) return cache.get(key);
+    let data;
+    try { data = build(); } catch (e) { console.warn('preview499 build', key, e); return null; }
+    if (!data || !data.length) return null;
+    const cam = fit(data, o);
+    let px = null;
+    if (!broken) { try { if (setup()) px = renderGL(data, cam); } catch (e) { console.warn('preview499 gl', e); broken = true; } }
+    if (!px) px = renderSW(data, cam);
+    const c = toCanvas(px);
+    cache.set(key, c);
+    return c;
+  }
+  const actor = (key, pose = 'idle', opt = {}) => picture('a|' + key + '|' + pose + '|' + (opt.hold || '') + '|' + (opt.portrait ? 'p' : '') + '|' + (opt.yaw ?? ''),
+    () => actorData(key, pose, opt.hold), { yaw: opt.yaw ?? 0.52, pitch: opt.pitch ?? -0.2, portrait: !!opt.portrait, fill: opt.fill });
+  const item = (id, opt = {}) => picture('i|' + id + '|' + (opt.yaw ?? ''), () => itemData(id, opt.angle), { yaw: opt.yaw ?? 0.62, pitch: opt.pitch ?? -0.42, fill: 1.92 });
+  // Draw a cached picture into a 2D canvas, contained and centred (optionally anchored to the bottom).
+  function blit(cv, pic, opt = {}) {
+    const x = cv.getContext('2d'); if (!x) return;
+    x.clearRect(0, 0, cv.width, cv.height);
+    if (!pic) return;
+    const pad = opt.pad ?? 0.04, W = cv.width * (1 - pad * 2), H = cv.height * (1 - pad * 2);
+    const s = Math.min(W / pic.width, H / pic.height), w = pic.width * s, h = pic.height * s;
+    x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high';
+    x.drawImage(pic, (cv.width - w) / 2, opt.bottom ? cv.height * (1 - pad) - h : (cv.height - h) / 2, w, h);
+  }
+  return { actor, item, blit, cache, stats: () => ({ entries: cache.size, gl: !!prog && !broken, broken }) };
+})();
+window.PGPreview499 = PGPreview499;
+(() => { const st = document.createElement('style'); st.textContent = '.slot canvas.pic499{position:relative;width:100%;height:100%;object-fit:contain;display:block}'; document.head.appendChild(st); })();
+
+(() => {
+  const P = PGPreview499;
+  const poseOf = (t) => { const cyc = (t * 0.5) % 3; return cyc < 1 ? 'idle' : cyc < 2 ? 'walk' : 'attack'; };
+  // ---------- Bestiary: characters / animals / monsters ----------
+  UI.animBestiary = function () {
+    if (!UI.bcards || !UI.bcards.length) return;
+    const t = G.t, pose = poseOf(t);
+    for (const cv of UI.bcards) {
+      const k = cv.dataset.k; if (!k || !CHARS[k]) continue;
+      const tag = pose + '|' + cv.width;
+      if (cv._p499 === tag) continue;
+      const pic = P.actor(k, pose);
+      if (!pic) continue;
+      P.blit(cv, pic, { pad: 0.05 });
+      const x = cv.getContext('2d'), CW = cv.width;
+      x.fillStyle = 'rgba(230,210,170,0.7)'; x.font = '600 ' + (CW > 300 ? 26 : 13) + 'px ' + WFONT + ', sans-serif'; x.textAlign = 'right';
+      x.fillText(T('an_' + pose), CW - 8, CW > 300 ? 34 : 20);
+      cv._p499 = tag;
+    }
+  };
+  // ---------- Bestiary: items ----------
+  const _rb = UI.renderBestiary.bind(UI);
+  UI.renderBestiary = function () {
+    const r = _rb.apply(UI, arguments);
+    try {
+      if (UI.btab === 'items') {
+        const b = UI.$('#best .pbody');
+        b.querySelectorAll('.it').forEach(el => {
+          const slot = el.querySelector('.slot'); if (!slot) return;
+          const img = slot.querySelector('img'); if (!img) return;
+          const ids = Object.keys(ITEMS), idx = [...b.querySelectorAll('.it')].indexOf(el);
+          const id = img.dataset.id;
+          slot.dataset.pic = '';
+        });
+        // item ids are recovered from the icon order: match by image src
+        const byUrl = new Map(Object.keys(ITEMS).map(id => [ICON_URL[id], id]));
+        b.querySelectorAll('.it .slot').forEach(slot => {
+          const img = slot.querySelector('img'); if (!img) return;
+          const id = byUrl.get(img.getAttribute('src')); if (!id) return;
+          const cv = document.createElement('canvas'); cv.width = cv.height = 160; cv.className = 'pic499'; cv.dataset.item = id;
+          const pic = P.item(id);
+          if (pic) { P.blit(cv, pic, { pad: 0.03 }); img.replaceWith(cv); }
+        });
+      } else if (UI.bcards) for (const cv of UI.bcards) cv._p499 = null;
+    } catch (e) { console.warn('preview499 items', e); }
+    return r;
+  };
+  // ---------- Character select ----------
+  if (typeof UI.openGender === 'function') {
+    const _og = UI.openGender.bind(UI);
+    UI.openGender = function () {
+      const r = _og.apply(UI, arguments);
+      try {
+        const m = UI.$('#m-gender'); if (!m) return;
+        m.querySelectorAll('.gopt').forEach(btn => {
+          const old = btn.querySelector('canvas'); if (!old) return;
+          const cv = old.cloneNode(false); old.replaceWith(cv); // the old 2D animation keeps drawing into the detached canvas
+          btn._cv499 = cv; cv._p499 = null;
+        });
+        paintGender();
+      } catch (e) { console.warn('preview499 gender', e); }
+      return r;
+    };
+  }
+  function paintGender() {
+    const m = document.getElementById('m-gender'); if (!m || G.uiOpen !== 'gender') return;
+    const pose = Math.floor((G.t || 0) * 0.7) % 2 ? 'walk' : 'idle';
+    m.querySelectorAll('.gopt').forEach(btn => {
+      const cv = btn._cv499; if (!cv || !cv.isConnected) return;
+      if (cv._p499 === pose) return;
+      const key = btn.dataset.g === 'f' && CHARS.playerF ? 'playerF' : 'player';
+      const pic = P.actor(key, pose, { hold: 'bat', yaw: 0.5, pitch: -0.12 });
+      if (!pic) return;
+      P.blit(cv, pic, { pad: 0.03 });
+      cv._p499 = pose;
+    });
+  }
+  // ---------- Quest dialog photos (polaroid portraits) ----------
+  const _dp = UI.drawPortrait.bind(UI);
+  let lastDlg = null;
+  UI.drawPortrait = function () {
+    try {
+      const cv = UI.$('#dialog canvas'); if (!cv) return _dp.apply(UI, arguments);
+      const pk = UI.portraitKey(UI.dlgPortrait);
+      if (!pk || typeof CHARS === 'undefined' || !CHARS[pk]) return _dp.apply(UI, arguments);
+      const pic = P.actor(pk, 'idle', { portrait: true, yaw: 0.42, pitch: -0.08 });
+      if (!pic) return _dp.apply(UI, arguments);
+      const tag = pk;
+      if (cv._p499 === tag && lastDlg === UI.dlgPortrait) return;
+      P.blit(cv, pic, { pad: 0.02 });
+      cv._p499 = tag; lastDlg = UI.dlgPortrait;
+    } catch (e) { return _dp.apply(UI, arguments); }
+  };
+  const _uf = UI.frame.bind(UI);
+  UI.frame = function () {
+    const r = _uf.apply(UI, arguments);
+    try { if (G.uiOpen === 'gender') paintGender(); } catch (e) {}
     return r;
   };
 })();
