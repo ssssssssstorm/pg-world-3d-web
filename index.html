@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<title>PG WORLD · 3D / 04.9.9</title>
+<title>PG WORLD · 3D / 04.10.0</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#0d0b0a">
 <link rel="icon" href="data:,">
@@ -1254,7 +1254,7 @@ body.touch.narrow #bottom,body.touch.portrait #bottom{bottom:11.6em}
 </head>
 <body>
 <canvas id="screen"></canvas>
-<div id="loading"><div class="ld-logo">PG WORLD</div><div class="ld-bar"><i></i></div><div class="ld-ver">4.9.9</div></div>
+<div id="loading"><div class="ld-logo">PG WORLD</div><div class="ld-bar"><i></i></div><div class="ld-ver">4.10.0</div></div>
 <div id="ui"></div>
 <div id="fade"></div>
 <!-- engine -->
@@ -1287,6 +1287,8 @@ function vnoise(x, y, s = 0) {
 }
 function fbm(x, y, s = 0, oct = 4) { let a = 0, amp = 0.5, f = 1, n = 0; for (let i = 0; i < oct; i++) { a += vnoise(x * f, y * f, s + i * 17) * amp; n += amp; amp *= 0.5; f *= 2.03; } return a / n; }
 function mkCanvas(w, h) { const c = document.createElement('canvas'); c.width = Math.max(1, Math.ceil(w)); c.height = Math.max(1, Math.ceil(h)); const x = c.getContext('2d'); return [c, x]; }
+// 4.10.0: a canvas whose pixels are read back. Kept in main memory, otherwise the first read waits for the GPU (up to hundreds of ms).
+function mkRead(w, h) { const c = document.createElement('canvas'); c.width = Math.max(1, Math.ceil(w)); c.height = Math.max(1, Math.ceil(h)); return [c, c.getContext('2d', { willReadFrequently: true })]; }
 // colour helpers
 function hex2rgb(h) { h = h.replace('#', ''); if (h.length === 3) h = h.split('').map(c => c + c).join(''); const n = parseInt(h, 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
 function rgb2hex(r, g, b) { return '#' + [r, g, b].map(v => clamp(Math.round(v), 0, 255).toString(16).padStart(2, '0')).join(''); }
@@ -3723,7 +3725,7 @@ const SHUM = { tip: null };
   const BW = 70, BH = 62, BAX = 35, BAY = 52;
   function lazy(draw) {
     const s = { _d: draw, _px: 1, hand: 1 };
-    const ensure = () => { if (s._c) return; const [cv, x] = mkCanvas(BW * SB, BH * SB); x.scale(SB, SB); x.translate(BAX, BAY); SHUM.tip = null; draw(x); const tip = SHUM.tip;
+    const ensure = () => { if (s._c) return; const [cv, x] = mkRead(BW * SB, BH * SB); x.scale(SB, SB); x.translate(BAX, BAY); SHUM.tip = null; draw(x); const tip = SHUM.tip;
       const W = cv.width, H = cv.height, d = x.getImageData(0, 0, W, H).data; let x0 = W, y0 = H, x1 = -1, y1 = -1;
       for (let y = 0; y < H; y++) for (let i = 0; i < W; i++) if (d[(y * W + i) * 4 + 3] > 8) { if (i < x0) x0 = i; if (i > x1) x1 = i; if (y < y0) y0 = y; if (y > y1) y1 = y; }
       if (x1 < 0) { x0 = y0 = 0; x1 = y1 = 1; } x0 = Math.max(0, x0 - 1); y0 = Math.max(0, y0 - 1); x1 = Math.min(W - 1, x1 + 1); y1 = Math.min(H - 1, y1 + 1);
@@ -5828,19 +5830,31 @@ function starterSwamp() {
   }
   return (WG.starterSwamp = null);
 }
-function swampAt(x, y) {
-  const ss = starterSwamp();
-  if (ss && Math.hypot(x - ss.x, (y - ss.y) * 1.12) < ss.rad) return ss;
-  const cx = Math.floor(x / CS), cy = Math.floor(y / CS);
+// swamps of the 3x3 chunks around a point; the last neighbourhood is remembered (an emptied SWCACHE means a new world)
+let _swx = 1e9, _swy = 1e9, _swl = null, _sww = 0;
+function* swampsLazy(cx, cy) { // while the world is being laid out, swamps are looked up one by one: their place depends on what already stands
+  for (let j = cy - 1; j <= cy + 1; j++) for (let i = cx - 1; i <= cx + 1; i++) { const key = i + ',' + j; let s = SWCACHE.get(key); if (s === undefined) { s = swampCenter(i, j) || null; SWCACHE.set(key, s); } if (s) yield s; }
+}
+function swampsAround(cx, cy) {
+  if (!WG.s2) return swampsLazy(cx, cy);
+  if (cx === _swx && cy === _swy && _sww === SWCACHE.gen && SWCACHE.size) return _swl;
+  const out = [];
   for (let j = cy - 1; j <= cy + 1; j++) for (let i = cx - 1; i <= cx + 1; i++) {
     const key = i + ',' + j; let s = SWCACHE.get(key);
     if (s === undefined) { s = swampCenter(i, j) || null; SWCACHE.set(key, s); }
-    if (s && Math.hypot(x - s.x, (y - s.y) * 1.12) < s.rad) return s;
+    if (s) out.push(s);
   }
+  _swx = cx; _swy = cy; _sww = SWCACHE.gen; return _swl = out;
+}
+function swampAt(x, y) {
+  const ss = starterSwamp();
+  if (ss && Math.hypot(x - ss.x, (y - ss.y) * 1.12) < ss.rad) return ss;
+  for (const s of swampsAround(Math.floor(x / CS), Math.floor(y / CS))) if (Math.hypot(x - s.x, (y - s.y) * 1.12) < s.rad) return s;
   return null;
 }
 function isSwamp(x, y) {
   if (G && G.scene && G.scene !== WORLD) return false;
+  if (WG.s2 && !swampAt(x, y)) return false; // cheap test first, once the world is laid out
   if (waterV(x, y) > 0 || roadDist(x, y) <= ROAD_HW + 8) return false;
   return !!swampAt(x, y);
 }
@@ -5848,13 +5862,7 @@ function swampNear(x, y, pad = 16) {
   if (G && G.scene && G.scene !== WORLD) return false;
   const ss = typeof starterSwamp === 'function' ? starterSwamp() : null;
   if (ss && Math.hypot(x - ss.x, (y - ss.y) * 1.12) < ss.rad + pad) return true;
-  if (typeof SWCACHE === 'undefined') return !!isSwamp(x, y);
-  const cx = Math.floor(x / CS), cy = Math.floor(y / CS);
-  for (let j = cy - 1; j <= cy + 1; j++) for (let i = cx - 1; i <= cx + 1; i++) {
-    const key = i + ',' + j; let s = SWCACHE.get(key);
-    if (s === undefined) { s = swampCenter(i, j) || null; SWCACHE.set(key, s); }
-    if (s && Math.hypot(x - s.x, (y - s.y) * 1.12) < s.rad + pad) return true;
-  }
+  for (const s of swampsAround(Math.floor(x / CS), Math.floor(y / CS))) if (Math.hypot(x - s.x, (y - s.y) * 1.12) < s.rad + pad) return true;
   return false;
 }
 
@@ -6026,8 +6034,16 @@ function scatter(grid, k, x0, y0, x1, y1, fn) {
     fn(x, y, hsh(a, b, k + 2), hsh(a, b, k + 3));
   }
 }
-function treesIn(x0, y0, x1, y1, out) {
-  scatter(30, 20, x0, y0, x1, y1, (x, y, h1, h2) => { const b = biome(x, y); const p = 0.025 + b.forest * 0.62 * (1 - b.rocky * 0.6); if (h1 > p) return; if (blocked(x, y, 4) || (typeof swampNear === 'function' && swampNear(x, y, 22))) return;
+// 4.10.0: the same grid walk, pausing between rows when the frame has no time left
+function* scatterSteps(grid, k, x0, y0, x1, y1, fn) {
+  for (let b = Math.floor(y0 / grid); b <= Math.floor(y1 / grid); b++) { if (PGStream.due()) yield; for (let a = Math.floor(x0 / grid); a <= Math.floor(x1 / grid); a++) {
+    const x = (a + 0.12 + hsh(a, b, k) * 0.76) * grid, y = (b + 0.12 + hsh(a, b, k + 1) * 0.76) * grid; if (x < x0 || x >= x1 || y < y0 || y >= y1) continue;
+    fn(x, y, hsh(a, b, k + 2), hsh(a, b, k + 3));
+  } }
+}
+function treesIn(x0, y0, x1, y1, out) { PGStream.run(treeSteps(x0, y0, x1, y1, out)); }
+function* treeSteps(x0, y0, x1, y1, out) {
+  yield* scatterSteps(30, 20, x0, y0, x1, y1, (x, y, h1, h2) => { const b = biome(x, y); const p = 0.025 + b.forest * 0.62 * (1 - b.rocky * 0.6); if (h1 > p) return; if (blocked(x, y, 4) || (typeof swampNear === 'function' && swampNear(x, y, 22))) return;
     const pine = h2 < (b.t > 0.5 ? 0.8 : b.autumn > 0.5 ? 0.25 : 0.5); out.push({ kind: pine ? 'pine' : 'leaf', i: (h2 * 997 | 0) % 5, x, y }); });
 }
 
@@ -6057,13 +6073,60 @@ function chunkAt(x, y) { return CH.map.get(ckey(Math.floor(x / CS), Math.floor(y
 function chunkReach(c) { let r = 0;
   for (const o of c.objs) { const s = o.spr; if (!s || !s.w) continue; const e = Math.max(s.ay || 0, (s.h || 0) - (s.ay || 0), s.ax || 0, s.w - (s.ax || 0)); if (e > r) r = e; const m = o.tall || (o.k === 'bld' ? 140 : 120); if (e + 30 > m) o.tall = e + 30; const dn = (s.h || 0) - (s.ay || 0) - 20; if (dn > 0) o.dn = dn; }
   c.reach = r; if (r > (CH.reach || 0)) CH.reach = r; }
-function ensureChunk(cx, cy) { const k = ckey(cx, cy); let c = CH.map.get(k); if (!c) { c = buildChunk(cx, cy); PGDamage.reconcile(c); PGDamage.chunk(c); chunkReach(c); CH.map.set(k, c); } c.used = performance.now(); return c; }
-function resetChunks() { CH.map.clear(); VCACHE.clear(); SCACHE.clear(); if (typeof SWCACHE !== "undefined") SWCACHE.clear(); if (WG) { WG.starterLair = undefined; WG.starterSwamp = undefined; WG.s2 = null; } if (typeof ambReset === "function") ambReset(); }
+function ensureChunk(cx, cy) { const k = ckey(cx, cy); let c = CH.map.get(k); if (!c) { c = PGStream.finish(cx, cy); CH.map.set(k, c); } c.used = performance.now(); return c; }
+function resetChunks() { CH.map.clear(); PGStream.clear(); VCACHE.clear(); SCACHE.clear(); if (typeof SWCACHE !== "undefined") { SWCACHE.clear(); SWCACHE.gen = (SWCACHE.gen || 0) + 1; } if (WG) { WG.starterLair = undefined; WG.starterSwamp = undefined; WG.s2 = null; } if (typeof ambReset === "function") ambReset(); }
 // world collision: unknown (not generated) chunks are solid so nothing walks off the generated area
 function worldSolid(x, y) { const c = chunkAt(x, y); if (!c) return true; const gx = Math.floor((x - c.x) / CELL), gy = Math.floor((y - c.y) / CELL); return c.solid[gy * CG + gx] !== 0; }
 function worldWater(x, y) { const c = chunkAt(x, y); if (!c) return false; const gx = Math.floor((x - c.x) / CELL), gy = Math.floor((y - c.y) / CELL); return c.solid[gy * CG + gx] === 2; }
 
-function buildChunk(cx, cy) { CH.built = (CH.built || 0) + 1;
+// 4.10.0 streaming. Chunk generation, ground painting and mesh baking are generators which stop as soon as the budget of the current
+// frame is spent, so a new forest or village costs a few milliseconds a frame instead of one long freeze.
+// Any code that needs a chunk right now still calls ensureChunk(): it finishes the pending job on the spot.
+const PGStream = (() => {
+  let until = Infinity, lx = 0, ly = 0, vx = 0, vy = 0, last = 0, ema = 16, extra = null;
+  const jobs = new Map(), repaints = new Map();
+  const due = () => performance.now() >= until, sync = () => until === Infinity;
+  // run a generator to its end / for ms milliseconds
+  function run(g) { const u = until; until = Infinity; try { let r; do r = g.next(); while (!r.done); return r.value; } finally { until = u; } }
+  function slice(g, ms) { const u = until; until = performance.now() + ms; try { return g.next(); } finally { until = u; } }
+  function* full(cx, cy) { const c = yield* chunkSteps(cx, cy); if (due()) yield; PGDamage.reconcile(c); PGDamage.chunk(c); chunkReach(c); return c; }
+  function finish(cx, cy) { const k = ckey(cx, cy), j = jobs.get(k); jobs.delete(k); return run(j ? j.g : full(cx, cy)); }
+  function genStep(k, ms) { const j = jobs.get(k); let r; try { r = slice(j.g, ms); } catch (e) { jobs.delete(k); throw e; } if (r.done) { jobs.delete(k); r.value.used = performance.now(); CH.map.set(k, r.value); } return r.done; }
+  // distance from a point to the square of a chunk
+  const gap = (i, j, x, y) => Math.hypot(Math.max(0, i * CS - x, x - (i + 1) * CS), Math.max(0, j * CS - y, y - (j + 1) * CS));
+  const reach = () => (PGQuality.current.far || 400) + 142;
+  const keeps = (c, p) => gap(c.cx, c.cy, p.x, p.y) < reach() + 80;
+  // milliseconds this frame may spend on streaming: a share of the real frame time, more when something is missing close by
+  const budget = near => Math.min(clamp(ema * .22, 2.4, 6) * (near < 60 ? 4 : near < 120 ? 2.4 : near < 240 ? 1.5 : 1), near < 60 ? 13 : 9);
+  function tick(p) {
+    const now = performance.now(); if (last) ema += (clamp(now - last, 4, 60) - ema) * .05; last = now;
+    const dx = p.x - lx, dy = p.y - ly; lx = p.x; ly = p.y; if (Math.hypot(dx, dy) > 60) vx = vy = 0; else { vx += (dx - vx) * .08; vy += (dy - vy) * .08; }
+    api.spent = 0; api.motion = [vx, vy];
+    // look ahead along the real movement, up to one chunk
+    const v = Math.hypot(vx, vy), k = v > .05 ? Math.min(420, v * 80) / v : 0, ax = p.x + vx * k, ay = p.y + vy * k, R = reach(), S = R * .86;
+    let best = null, bd = 1e9, near = 1e9;
+    for (let j = Math.floor((Math.min(p.y - R, ay - S)) / CS); j <= Math.floor((Math.max(p.y + R, ay + S)) / CS); j++) for (let i = Math.floor((Math.min(p.x - R, ax - S)) / CS); i <= Math.floor((Math.max(p.x + R, ax + S)) / CS); i++) {
+      const d = gap(i, j, p.x, p.y), a = gap(i, j, ax, ay); if (d > R && a > S) continue;
+      const c = getChunk(i, j); if (c) { c.used = now; continue; }
+      if (d < near) near = d; const s = Math.min(d, a + 60) + a * .1 - (jobs.has(ckey(i, j)) ? 90 : 0); if (s < bd) { bd = s; best = [i, j]; }
+    }
+    api.near = near;
+    // unknown land is solid: never let the player reach it
+    if (best && near < 28) { for (let j = Math.floor((p.y - 28) / CS); j <= Math.floor((p.y + 28) / CS); j++) for (let i = Math.floor((p.x - 28) / CS); i <= Math.floor((p.x + 28) / CS); i++) ensureChunk(i, j); api.spent = performance.now() - now; return; }
+    if (!best && extra) best = getChunk(extra[0], extra[1]) ? null : extra; extra = null;
+    const full0 = budget(near), ms = api.baking ? full0 * .5 : full0;
+    if (best) { const key = ckey(best[0], best[1]); if (!jobs.has(key)) { if (jobs.size > 6) jobs.delete(jobs.keys().next().value); jobs.set(key, { g: full(best[0], best[1]) }); } api.genStep(key, ms); }
+    else if (repaints.size) { const [c, g] = repaints.entries().next().value; if (CH.map.get(ckey(c.cx, c.cy)) !== c) repaints.delete(c); else if (slice(g, ms).done) { repaints.delete(c); c.pgDirty = true; } }
+    api.spent = performance.now() - now;
+  }
+  const api = { due, sync, run, slice, finish, genStep, tick, keeps, budget, spent: 0, near: 1e9, baking: false, motion: [0, 0],
+    want(i, j) { extra = [i, j]; }, repaint(c, g) { repaints.set(c, g); }, clear() { jobs.clear(); repaints.clear(); extra = null; } };
+  return api;
+})();
+window.PGStream = PGStream;
+function buildChunk(cx, cy) { return PGStream.run(chunkSteps(cx, cy)); }
+// 4.10.0: the builder is a generator. It pauses whenever the streaming budget of the frame is used up (see PGStream).
+function* chunkSteps(cx, cy) { CH.built = (CH.built || 0) + 1; const due = PGStream.due;
   const t0 = performance.now();
   const X0 = cx * CS, Y0 = cy * CS, M = 26;
   const c = { cx, cy, x: X0, y: Y0, objs: [], trees: [], inter: [], spawns: [], lights: [], fires: [], ripples: [], lilies: [], solid: new Uint8Array(CG * CG), blds: [], paint: [] };
@@ -6074,13 +6137,13 @@ function buildChunk(cx, cy) { CH.built = (CH.built || 0) + 1;
   const N = CG + 1, WF = new Float32Array(N * N);
   // sampled every 2 cells (8 units) and bilinearly filled: water shapes are large, this quarters the noise cost
   const WM = (CG >> 1) + 1, WC = new Float32Array(WM * WM);
-  for (let gy = 0; gy < WM; gy++) for (let gx = 0; gx < WM; gx++) WC[gy * WM + gx] = waterV(X0 + gx * CELL * 2, Y0 + gy * CELL * 2);
+  for (let gy = 0; gy < WM; gy++) { if (due()) yield; for (let gx = 0; gx < WM; gx++) WC[gy * WM + gx] = waterV(X0 + gx * CELL * 2, Y0 + gy * CELL * 2); }
   for (let gy = 0; gy < N; gy++) { const my = gy >> 1, oy = gy & 1; for (let gx = 0; gx < N; gx++) { const mx = gx >> 1, ox = gx & 1, i = my * WM + mx;
     WF[gy * N + gx] = !ox && !oy ? WC[i] : !oy ? (WC[i] + WC[i + 1]) * 0.5 : !ox ? (WC[i] + WC[i + WM]) * 0.5 : (WC[i] + WC[i + 1] + WC[i + WM] + WC[i + WM + 1]) * 0.25; } }
   c.WF = WF;
   const wAt = (x, y) => { const fx = clamp((x - X0) / CELL, 0, CG - 0.001), fy = clamp((y - Y0) / CELL, 0, CG - 0.001), ix = fx | 0, iy = fy | 0, u = fx - ix, v = fy - iy; const i = iy * N + ix; return lerp(lerp(WF[i], WF[i + 1], u), lerp(WF[i + N], WF[i + N + 1], u), v); };
   c.wAt = wAt;
-  for (let gy = 0; gy < CG; gy++) for (let gx = 0; gx < CG; gx++) { const i = gy * N + gx, v = (WF[i] + WF[i + 1] + WF[i + N] + WF[i + N + 1]) * 0.25; if (v > 0.003 && roadDist(X0 + gx * CELL + 2, Y0 + gy * CELL + 2) > ROAD_HW + 2) c.solid[gy * CG + gx] = 2; }
+  for (let gy = 0; gy < CG; gy++) { if (due()) yield; for (let gx = 0; gx < CG; gx++) { const i = gy * N + gx, v = (WF[i] + WF[i + 1] + WF[i + N] + WF[i + N + 1]) * 0.25; if (v > 0.003 && roadDist(X0 + gx * CELL + 2, Y0 + gy * CELL + 2) > ROAD_HW + 2) c.solid[gy * CG + gx] = 2; } }
   // ---- collision helpers (clipped to this chunk)
   const sRect = (x, y, w, h, v = 1, key=null) => { const a0 = Math.max(0, Math.floor((x - X0) / CELL)), a1 = Math.min(CG, Math.ceil((x + w - X0) / CELL)), b0 = Math.max(0, Math.floor((y - Y0) / CELL)), b1 = Math.min(CG, Math.ceil((y + h - Y0) / CELL)); for (let b = b0; b < b1; b++) for (let a = a0; a < a1; a++) PGDamage.write(c,b*CG+a,v,key); };
   const sCirc = (x, y, rad, key=null, aspect=1.6) => { const a0 = Math.max(0, Math.floor((x - rad - X0) / CELL)), a1 = Math.min(CG - 1, Math.ceil((x + rad - X0) / CELL)), b0 = Math.max(0, Math.floor((y - rad - Y0) / CELL)), b1 = Math.min(CG - 1, Math.ceil((y + rad - Y0) / CELL)); for (let b = b0; b <= b1; b++) for (let a = a0; a <= a1; a++) if (Math.hypot(X0 + a * CELL + 2 - x, (Y0 + b * CELL + 2 - y) * aspect) < rad) PGDamage.write(c,b*CG+a,1,key); };
@@ -6096,28 +6159,28 @@ function buildChunk(cx, cy) { CH.built = (CH.built || 0) + 1;
     if (!inC(x, y)) return null; const ob = Object.assign({ k: 'prop', spr, x, y, shadow: o.shadow !== undefined ? o.shadow : spr.w * 0.38 }, o); c.objs.push(ob); return ob; };
   const inter = (o) => { if (inC(o.x, o.y)) c.inter.push(o); return o; };
   // ---- trees
-  const trees = []; treesIn(X0 - M, Y0 - M, X0 + CS + M, Y0 + CS + M, trees);
+  const trees = []; yield* treeSteps(X0 - M, Y0 - M, X0 + CS + M, Y0 + CS + M, trees);
   for (const t of trees) { const id=PGDamage.treeKey(t);
     PGDamage.fringe(c,t.x,t.y,id);
     sCirc(t.x,t.y,PGDamage.trunk(t),id,1); if (!inC(t.x, t.y)) continue; const spr = t.kind === 'pine' ? ENV.pines[t.i] : ENV.leafy[t.i]; c.trees.push({ k: 'tree', kind: t.kind, spr, x: t.x, y: t.y, ph: hash2(t.x | 0, t.y | 0) * TAU, leaf: t.kind !== 'pine' ? ENV.leafColors[t.i] : null }); }
   // ---- rocks, bushes, stumps (colliding)
-  scatter(96, 30, X0 - M, Y0 - M, X0 + CS + M, Y0 + CS + M, (x, y, h1, h2) => { const b = biome(x, y); if (h1 > 0.05 + b.rocky * 0.42) return; if (blocked(x, y, 2)) return; const i = (h2 * 5) | 0; prop(ENV.rocks[i], x, y, { r: ENV.rocks[i].w * 0.38 }); });
-  scatter(66, 40, X0 - M, Y0 - M, X0 + CS + M, Y0 + CS + M, (x, y, h1, h2) => { const b = biome(x, y); if (h1 > 0.05 + b.forest * 0.14) return; if (blocked(x, y, 2)) return; prop(ENV.bushes[(h2 * 3) | 0], x, y, { r: 6, sway: 0.4, berry: h2 > 0.33 && h2 < 0.66 }); });
-  scatter(150, 50, X0 - M, Y0 - M, X0 + CS + M, Y0 + CS + M, (x, y, h1, h2) => { const b = biome(x, y); if (h1 > 0.05 + b.forest * 0.3) return; if (blocked(x, y, 6)) return; if (h2 < 0.6) prop(ENV.stump, x, y, { r: 6 }); else prop(ENV.log, x, y, { rect: [-15, -6, 30, 6] }); });
+  yield* scatterSteps(96, 30, X0 - M, Y0 - M, X0 + CS + M, Y0 + CS + M, (x, y, h1, h2) => { const b = biome(x, y); if (h1 > 0.05 + b.rocky * 0.42) return; if (blocked(x, y, 2)) return; const i = (h2 * 5) | 0; prop(ENV.rocks[i], x, y, { r: ENV.rocks[i].w * 0.38 }); });
+  yield* scatterSteps(66, 40, X0 - M, Y0 - M, X0 + CS + M, Y0 + CS + M, (x, y, h1, h2) => { const b = biome(x, y); if (h1 > 0.05 + b.forest * 0.14) return; if (blocked(x, y, 2)) return; prop(ENV.bushes[(h2 * 3) | 0], x, y, { r: 6, sway: 0.4, berry: h2 > 0.33 && h2 < 0.66 }); });
+  yield* scatterSteps(150, 50, X0 - M, Y0 - M, X0 + CS + M, Y0 + CS + M, (x, y, h1, h2) => { const b = biome(x, y); if (h1 > 0.05 + b.forest * 0.3) return; if (blocked(x, y, 6)) return; if (h2 < 0.6) prop(ENV.stump, x, y, { r: 6 }); else prop(ENV.log, x, y, { rect: [-15, -6, 30, 6] }); });
   // ---- non-colliding decor (anchor inside only)
-  scatter(22, 60, X0, Y0, X0 + CS, Y0 + CS, (x, y, h1, h2) => { if (h1 > 0.42) return; if (blocked(x, y, -8) || (typeof swampNear === 'function' && swampNear(x, y, 18)) || waterV(x, y) > -0.03 || roadDist(x, y) < ROAD_HW + 10) return; const b = biome(x, y);
+  yield* scatterSteps(22, 60, X0, Y0, X0 + CS, Y0 + CS, (x, y, h1, h2) => { if (h1 > 0.42) return; if (blocked(x, y, -8) || (typeof swampNear === 'function' && swampNear(x, y, 18)) || waterV(x, y) > -0.03 || roadDist(x, y) < ROAD_HW + 10) return; const b = biome(x, y);
     if (h2 < 0.42) prop(ENV.tufts[(h2 * 11.9) | 0 % 5], x, y, { shadow: 0, sway: 1.4, k: 'tuft' });
     else if (h2 < 0.6 && b.forest < 0.6) prop(ENV.flowers[((h2 - 0.42) * 33) | 0 % 6], x, y, { shadow: 0, sway: 0.6, k: 'tuft' });
     else if (h2 < 0.82) prop(ENV.tallGrass[((h2 - 0.6) * 13.6) | 0 % 3], x, y, { shadow: 0, sway: 1.2, k: 'tuft' });
     else prop(ENV.pebbles[((h2 - 0.82) * 16.6) | 0 % 3], x, y, { k: 'decal', shadow: 0 }); });
   // ---- mushrooms (pickable, forest)
-  scatter(84, 70, X0, Y0, X0 + CS, Y0 + CS, (x, y, h1, h2) => { const b = biome(x, y); if (h1 > b.forest * 0.3) return; if (blocked(x, y, 0)) return; const id = 'm' + Math.round(x) + '_' + Math.round(y); const o = prop(ENV.mush[h2 < 0.5 ? 0 : 1], x, y, { shadow: 0, mush: id }); c.inter.push({ k: 'mush', id, o, x, y, lab: 'pick' }); });
+  yield* scatterSteps(84, 70, X0, Y0, X0 + CS, Y0 + CS, (x, y, h1, h2) => { const b = biome(x, y); if (h1 > b.forest * 0.3) return; if (blocked(x, y, 0)) return; const id = 'm' + Math.round(x) + '_' + Math.round(y); const o = prop(ENV.mush[h2 < 0.5 ? 0 : 1], x, y, { shadow: 0, mush: id }); c.inter.push({ k: 'mush', id, o, x, y, lab: 'pick' }); });
   // ---- shore: reeds, lilies, ripples
   // reeds stay out of bogs (the pool painter already draws a short rim); do not plant tall grass props on the edge
-  scatter(15, 80, X0, Y0, X0 + CS, Y0 + CS, (x, y, h1, h2) => { const v = wAt(x, y); if (v < -0.022 || v > 0.006 || h1 > 0.55) return; if (roadDist(x, y) < ROAD_HW + 14) return; prop(ENV.reeds[(h2 * 3) | 0], x, y + 4, { shadow: 0, sway: 1 }); });
-  scatter(44, 90, X0, Y0, X0 + CS, Y0 + CS, (x, y, h1, h2) => { if (wAt(x, y) < 0.03 || h1 > 0.35) return; if (roadDist(x, y) < ROAD_HW + 14) return; c.lilies.push({ x, y, i: (h2 * 4) | 0, ph: h1 * 40 }); });
-  scatter(22, 100, X0, Y0, X0 + CS, Y0 + CS, (x, y, h1) => { if (wAt(x, y) < 0.008) return; if (roadDist(x, y) < ROAD_HW - 4) return; c.ripples.push({ x, y, ph: h1 * 6 }); });
-  c.shores = [];
+  yield* scatterSteps(15, 80, X0, Y0, X0 + CS, Y0 + CS, (x, y, h1, h2) => { const v = wAt(x, y); if (v < -0.022 || v > 0.006 || h1 > 0.55) return; if (roadDist(x, y) < ROAD_HW + 14) return; prop(ENV.reeds[(h2 * 3) | 0], x, y + 4, { shadow: 0, sway: 1 }); });
+  yield* scatterSteps(44, 90, X0, Y0, X0 + CS, Y0 + CS, (x, y, h1, h2) => { if (wAt(x, y) < 0.03 || h1 > 0.35) return; if (roadDist(x, y) < ROAD_HW + 14) return; c.lilies.push({ x, y, i: (h2 * 4) | 0, ph: h1 * 40 }); });
+  yield* scatterSteps(22, 100, X0, Y0, X0 + CS, Y0 + CS, (x, y, h1) => { if (wAt(x, y) < 0.008) return; if (roadDist(x, y) < ROAD_HW - 4) return; c.ripples.push({ x, y, ph: h1 * 6 }); });
+  c.shores = []; if (due()) yield;
   for (let i = 0; i < 220; i++) {
     const x = X0 + r() * CS, y = Y0 + r() * CS, v = wAt(x, y);
     if (v < 0.0 || v > 0.014) continue;
@@ -6149,21 +6212,21 @@ function buildChunk(cx, cy) { CH.built = (CH.built || 0) + 1;
         else if (sa === 0 && b && sb !== 0 && hq(k, j, 308) < 0.7) { const A = top(a)[1]; const dx = (b[0] - a[0]) * 0.32, dy = (b[1] - a[1]) * 0.32; c.wires.push({ a: A, b: [A[0] + dx + 6, a[1] + dy + 4], s: 14, ph, hang: 1 }); }
         else if (sa !== 0 && b && sb === 0 && hq(k, j, 309) < 0.7) { const B = top(b)[0]; const dx = (a[0] - b[0]) * 0.3, dy = (a[1] - b[1]) * 0.3; c.wires.push({ a: B, b: [B[0] + dx - 4, b[1] + dy + 4], s: 14, ph, hang: 1 }); }
       } };
-    for (let j = Math.round((Y0 - 400) / RS); j <= Math.round((Y0 + CS + 400) / RS); j++) run(true, j, Math.floor((X0 - PS) / PS), Math.ceil((X0 + CS) / PS));
-    for (let i = Math.round((X0 - 400) / RS); i <= Math.round((X0 + CS + 400) / RS); i++) run(false, i, Math.floor((Y0 - PS) / PS), Math.ceil((Y0 + CS) / PS));
+    for (let j = Math.round((Y0 - 400) / RS); j <= Math.round((Y0 + CS + 400) / RS); j++) { run(true, j, Math.floor((X0 - PS) / PS), Math.ceil((X0 + CS) / PS)); if (due()) yield; }
+    for (let i = Math.round((X0 - 400) / RS); i <= Math.round((X0 + CS + 400) / RS); i++) { run(false, i, Math.floor((Y0 - PS) / PS), Math.ceil((Y0 + CS) / PS)); if (due()) yield; }
     // junk on the shoulders, more of it around wrecks and near villages
     const J = ENV.junk, JK = ['tire', 'tire', 'cone', 'drum', 'planks', 'suitcase', 'bucket', 'block', 'scrap', 'tires', 'mattress', 'chair'];
-    scatter(70, 320, X0, Y0, X0 + CS, Y0 + CS, (x, y, h1, h2) => { const d = roadDist(x, y); if (d < ROAD_HW + 6 || d > ROAD_HW + 34 || h1 > 0.16) return; if (waterV(x, y) > -0.04 || siteBlock(x, y, 0) || villageBlock(x, y, 10)) return;
+    yield* scatterSteps(70, 320, X0, Y0, X0 + CS, Y0 + CS, (x, y, h1, h2) => { const d = roadDist(x, y); if (d < ROAD_HW + 6 || d > ROAD_HW + 34 || h1 > 0.16) return; if (waterV(x, y) > -0.04 || siteBlock(x, y, 0) || villageBlock(x, y, 10)) return;
       const k = JK[(h2 * JK.length) | 0], s = J[k], big = k === 'scrap' || k === 'block' || k === 'mattress' || k === 'tires'; prop(s, x, y, big ? { r: 6, shadow: s.w * 0.4 } : { shadow: s.w * 0.3, flip: h1 < 0.08 }); });
     // puddles: potholes on the asphalt and muddy hollows in open ground
-    scatter(120, 330, X0, Y0, X0 + CS, Y0 + CS, (x, y, h1, h2) => { if (h1 > 0.3 || roadDist(x, y) > ROAD_HW - 8 || waterRaw(x, y) > -0.05) return; const prx = 5 + h2 * 9, pry = 2.6 + h2 * 4; if (!inEdge(x, y, prx + 4, pry + 4)) return; c.puddles.push({ x, y, rx: prx, ry: pry, road: 1, ph: h1 * 40 }); });
-    scatter(170, 340, X0, Y0, X0 + CS, Y0 + CS, (x, y, h1, h2) => { if (h1 > 0.12 || blocked(x, y, 4)) return; const b = biome(x, y); if (b.forest > 0.6) return; const prx = 9 + h2 * 10, pry = 4.5 + h2 * 4; if (!inEdge(x, y, prx + 6, pry + 5)) return; c.puddles.push({ x, y, rx: prx, ry: pry, ph: h1 * 40 }); });
+    yield* scatterSteps(120, 330, X0, Y0, X0 + CS, Y0 + CS, (x, y, h1, h2) => { if (h1 > 0.3 || roadDist(x, y) > ROAD_HW - 8 || waterRaw(x, y) > -0.05) return; const prx = 5 + h2 * 9, pry = 2.6 + h2 * 4; if (!inEdge(x, y, prx + 4, pry + 4)) return; c.puddles.push({ x, y, rx: prx, ry: pry, road: 1, ph: h1 * 40 }); });
+    yield* scatterSteps(170, 340, X0, Y0, X0 + CS, Y0 + CS, (x, y, h1, h2) => { if (h1 > 0.12 || blocked(x, y, 4)) return; const b = biome(x, y); if (b.forest > 0.6) return; const prx = 9 + h2 * 10, pry = 4.5 + h2 * 4; if (!inEdge(x, y, prx + 6, pry + 5)) return; c.puddles.push({ x, y, rx: prx, ry: pry, ph: h1 * 40 }); });
     // extra wildflowers in meadows
-    scatter(30, 350, X0, Y0, X0 + CS, Y0 + CS, (x, y, h1, h2) => { if (h1 > 0.22) return; const b = biome(x, y); if (b.forest > 0.45 || blocked(x, y, -8) || (typeof swampNear === 'function' && swampNear(x, y, 16)) || waterV(x, y) > -0.03 || roadDist(x, y) < ROAD_HW + 10) return; prop(ENV.wildflowers[(h2 * 5) | 0], x, y, { shadow: 0, sway: 0.7, k: 'tuft' }); }); }
+    yield* scatterSteps(30, 350, X0, Y0, X0 + CS, Y0 + CS, (x, y, h1, h2) => { if (h1 > 0.22) return; const b = biome(x, y); if (b.forest > 0.45 || blocked(x, y, -8) || (typeof swampNear === 'function' && swampNear(x, y, 16)) || waterV(x, y) > -0.03 || roadDist(x, y) < ROAD_HW + 10) return; prop(ENV.wildflowers[(h2 * 5) | 0], x, y, { shadow: 0, sway: 0.7, k: 'tuft' }); }); }
   // ---- villages
-  for (const V of villagesNear(X0 + CS / 2, Y0 + CS / 2, 760)) buildVillagePart(c, V, { prop, inter, sRect, sCirc, inC, r, c });
+  for (const V of villagesNear(X0 + CS / 2, Y0 + CS / 2, 760)) { if (due()) yield; yield* villageSteps(c, V, { prop, inter, sRect, sCirc, inC, r, c }); }
   // ---- sites (this chunk + neighbours for collision)
-  for (let j = cy - 1; j <= cy + 1; j++) for (let i = cx - 1; i <= cx + 1; i++) { const s = site(i, j); if (s) buildSite(c, s, { prop, inter, sRect, sCirc, inC }); }
+  for (let j = cy - 1; j <= cy + 1; j++) for (let i = cx - 1; i <= cx + 1; i++) { if (due()) yield; const s = site(i, j); if (s) buildSite(c, s, { prop, inter, sRect, sCirc, inC }); }
   const HM = WG.home; if (HM) { const b = HM.b; if (HM.x0 - 60 < X0 + CS && HM.x1 + 60 > X0 && b.y - 80 < Y0 + CS && b.y + b.h + 80 > Y0) { const hh = { prop, inter, sRect, sCirc, inC, r, c }; addBuilding(c, b, hh); homeYard(c, HM, hh); } }
   const TW = WG.tower; if (TW && Math.abs(TW.x - (X0 + CS / 2)) < CS / 2 + 120 && Math.abs(TW.y - (Y0 + CS / 2)) < CS / 2 + 120) {
     c.paint.push({ k: 'clearing', x: TW.x, y: TW.y, rx: 120, ry: 80 }); prop(ENV.tower, TW.x, TW.y, { rect: [-14, -10, 28, 6], shadow: 60, tall: 170 });
@@ -6171,10 +6234,12 @@ function buildChunk(cx, cy) { CH.built = (CH.built || 0) + 1;
     inter({ k: 'tower', x: TW.x, y: TW.y + 14, lab: 'tower' });
     prop(ENV.crate, TW.x + 60, TW.y + 10, { rect: [-6, -6, 12, 6] }); const tch = prop(ENV.chest, TW.x + 62, TW.y + 40, { rect: [-8, -8, 16, 8], chestId: 'towercache' }); inter({ k: 'loot', id: 'towercache', table: 'cave', camp: 1, x: TW.x + 62, y: TW.y + 48, lab: 'open', n: 4, chest: tch || 1 }); prop(ENV.barrel, TW.x - 58, TW.y + 14, { r: 5 }); }
   // ---- wild spawns
+  if (due()) yield;
   wildSpawns(c, r, inC);
   if (typeof placeStage2 === 'function') placeStage2(c);
   // ---- ground
-  paintChunk(c);
+  if (due()) yield;
+  yield* paintSteps(c);
   c.ms = Math.round(performance.now() - t0);
   return c;
 }
@@ -6266,8 +6331,8 @@ function addBuilding(c, b, h) {
   if (b.lit) { const lx = b.x + b.door - 24, ly = b.y + b.h + 8; const o = h.prop(ENV.lantern, lx, ly, { r: 3 }); if (o) c.lights.push({ x: lx, y: ly - 8, rad: 140, col: [255, 210, 140], k: 1.05, lamp: 1 }); }
   c.paint.push({ k: 'apron', b });
 }
-function buildVillagePart(c, V, h) {
-  for (const b of V.buildings) if (b.x < c.x + CS + 40 && b.x + b.w > c.x - 40 && b.y < c.y + CS + 60 && b.y + b.h > c.y - 40) addBuilding(c, b, h);
+function* villageSteps(c, V, h) {
+  for (const b of V.buildings) { if (PGStream.due()) yield; if (b.x < c.x + CS + 40 && b.x + b.w > c.x - 40 && b.y < c.y + CS + 60 && b.y + b.h > c.y - 40) addBuilding(c, b, h); }
   c.paint.push({ k: 'vpaths', V });
   const F = V.farm; if (F && F.x < c.x + CS + 40 && F.x + F.w > c.x - 40 && F.y < c.y + CS + 40 && F.y + F.h > c.y - 40) {
     const G1 = { x: F.x, y: F.y, w: 180, h: F.h }, P = { x: F.x + 196, y: F.y, w: F.w - 196, h: F.h };
@@ -6338,17 +6403,98 @@ const GS = 2;
 const GCOL = { gA: hex2rgb('#3f5a2e'), gB: hex2rgb('#5a6e34'), gC: hex2rgb('#34502e'), gD: hex2rgb('#6b7038'), fF: hex2rgb('#33382a'), rk: hex2rgb('#5a5850'), au: hex2rgb('#6a6634'), mud: hex2rgb('#5a4a34'), wet: hex2rgb('#3e3628'), sh: hex2rgb('#2c5070'), dp: hex2rgb('#122650') };
 let BLOT = null;
 function blotSprites() { if (BLOT) return BLOT; BLOT = ['rgba(110,130,60,', 'rgba(20,40,20,', 'rgba(120,100,60,'].map(c0 => { const [c, x] = mkCanvas(64, 64); const g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, c0 + '1)'); g.addColorStop(1, c0 + '0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return c; }); return BLOT; }
-function paintChunk(c) {
+// 4.10.0: painting a chunk means thousands of canvas strokes, 30-300 ms of pure rasterising. The 3D view only needs the finished pixels,
+// so the strokes are written down as numbers here and drawn by a worker on another core; the game thread never waits for them.
+// Without a worker (or when a chunk is needed in this very frame) the same list is drawn on the spot.
+const PGPainter = (() => {
+  // Self-contained: this source also runs inside the worker.
+  // Every source picture lives in main memory: one GPU-backed sprite is enough to force a readback per drawImage.
+  function replay(ctx, job) {
+    const kept = replay.kept || (replay.kept = []);
+    const { ops, str, field } = job, N = job.names, P = job.props, pic = [], grad = [];
+    const mk = (w, h) => typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : Object.assign(document.createElement('canvas'), { width: w, height: h });
+    const image = i => { if (pic[i]) return pic[i]; let c;
+      if (i === 0) { c = mk(128, 128); const x = c.getContext('2d', { willReadFrequently: true }), d = x.createImageData(128, 128); d.data.set(field); x.putImageData(d, 0, 0); }
+      else { if (kept[i]) return kept[i]; c = kept[i] = mk(64, 64); const x = c.getContext('2d', { willReadFrequently: true }), g = x.createRadialGradient(32, 32, 0, 32, 32, 32), k = ['rgba(110,130,60,', 'rgba(20,40,20,', 'rgba(120,100,60,'][i - 1]; g.addColorStop(0, k + '1)'); g.addColorStop(1, k + '0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); }
+      return pic[i] = c; };
+    for (let i = 0; i < ops.length;) {
+      const k = ops[i], n = ops[i + 1], a = i + 2; i = a + n;
+      if (k < 100) { const f = N[k]; switch (n) { case 0: ctx[f](); break; case 1: ctx[f](ops[a]); break; case 2: ctx[f](ops[a], ops[a + 1]); break; case 4: ctx[f](ops[a], ops[a + 1], ops[a + 2], ops[a + 3]); break; case 7: ctx[f](ops[a], ops[a + 1], ops[a + 2], ops[a + 3], ops[a + 4], ops[a + 5], ops[a + 6]); break; default: ctx[f](...ops.slice(a, i)); } }
+      else if (k === 100) ctx[P[ops[a]]] = ops[a + 1];
+      else if (k === 101) ctx[P[ops[a]]] = str[ops[a + 1]];
+      else if (k === 102) ctx[P[ops[a]]] = grad[ops[a + 1]];
+      else if (k === 103) grad.push(ctx.createLinearGradient(ops[a], ops[a + 1], ops[a + 2], ops[a + 3]));
+      else if (k === 104) grad.push(ctx.createRadialGradient(ops[a], ops[a + 1], ops[a + 2], ops[a + 3], ops[a + 4], ops[a + 5]));
+      else if (k === 105) grad[ops[a]].addColorStop(ops[a + 1], str[ops[a + 2]]);
+      else if (k === 107) ctx.setLineDash(Array.from(ops.slice(a, i)));
+      else if (k === 106) ctx.drawImage(image(ops[a]), ops[a + 1], ops[a + 2], ops[a + 3], ops[a + 4]);
+    }
+  }
+  const names = ['save', 'restore', 'translate', 'rotate', 'scale', 'beginPath', 'closePath', 'moveTo', 'lineTo', 'quadraticCurveTo', 'bezierCurveTo', 'ellipse', 'arc', 'arcTo', 'rect', 'roundRect', 'fill', 'stroke', 'clip', 'fillRect', 'strokeRect', 'clearRect'];
+  const props = ['fillStyle', 'strokeStyle', 'lineCap', 'lineJoin', 'lineWidth', 'globalAlpha', 'globalCompositeOperation', 'imageSmoothingEnabled', 'imageSmoothingQuality', 'lineDashOffset'];
+  // Looks like a 2D context, only takes notes.
+  class Recorder {
+    constructor() { this.ops = []; this.str = []; this.idx = new Map(); this.grads = 0; this.val = {}; }
+    text(s) { let i = this.idx.get(s); if (i === undefined) { i = this.str.length; this.str.push(s); this.idx.set(s, i); } return i; }
+    gradient(code, a) { const o = this.ops, id = this.grads++; o.push(code, a.length); for (const v of a) o.push(v); return { id, addColorStop: (k, c) => { o.push(105, 3, id, k, this.text(c)); } }; }
+    createLinearGradient(...a) { return this.gradient(103, a); }
+    createRadialGradient(...a) { return this.gradient(104, a); }
+    setLineDash(l) { this.ops.push(107, l.length, ...l); }
+    drawImage(i, x, y, w, h) { this.ops.push(106, 5, i, x, y, w, h); }
+  }
+  names.forEach((n, k) => { Recorder.prototype[n] = function () { const o = this.ops, l = arguments.length; o.push(k, l); for (let i = 0; i < l; i++) o.push(+arguments[i]); }; });
+  props.forEach((n, k) => Object.defineProperty(Recorder.prototype, n, { get() { return this.val[n]; }, set(v) { this.val[n] = v; if (typeof v === 'string') this.ops.push(101, 2, k, this.text(v)); else if (v && v.addColorStop) this.ops.push(102, 2, k, v.id); else this.ops.push(100, 2, k, +v); } }));
+  let worker, serial = 0, own = null; const done = new Map();
+  function boot() {
+    worker = null;
+    try {
+      if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined') return;
+      const src = replay.toString() + ';const S=' + CS + ';let ctx=null;const draw=j=>{if(!ctx)ctx=new OffscreenCanvas(S,S).getContext("2d",{willReadFrequently:true});ctx.save();ctx.clearRect(0,0,S,S);replay(ctx,j);ctx.restore();const d=ctx.getImageData(0,0,S,S).data;ctx.reset?ctx.reset():ctx=null;return d};' +
+        'onmessage=e=>{const m=e.data;try{const px=draw(m.a),mk=m.b?draw(m.b):null;postMessage({id:m.id,px,mk},mk?[px.buffer,mk.buffer]:[px.buffer])}catch(x){postMessage({id:m.id,error:String(x)})}}';
+      const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' })), w = new Worker(url);
+      w.onmessage = e => { const m = e.data; if (!done.has(m.id)) return; if (m.error) { console.warn('painter', m.error); worker = null; } done.set(m.id, m); };
+      w.onerror = () => { worker = null; }; worker = w;
+    } catch (e) { worker = null; }
+  }
+  const pack = (rec, field) => ({ ops: Float64Array.from(rec.ops), str: rec.str, field, names, props });
+  function local(j) { if (!own) { const c = document.createElement('canvas'); c.width = c.height = CS; own = c.getContext('2d', { willReadFrequently: true }); }
+    own.save(); own.setTransform(1, 0, 0, 1, 0, 0); own.globalAlpha = 1; own.clearRect(0, 0, CS, CS); replay(own, j); own.restore(); return own.getImageData(0, 0, CS, CS).data; }
+  // The pixels of the ground and, for chunks with a road, of its markings.
+  function* render(rec, field, marks) {
+    if (worker === undefined) boot();
+    const a = pack(rec, field), b = marks && pack(marks, null);
+    if (worker && !PGStream.sync()) {
+      const id = ++serial, t = performance.now(); done.set(id, null); worker.postMessage({ id, a, b }); let m;
+      while (!(m = done.get(id)) && worker && !PGStream.sync() && performance.now() - t < 2500) yield;
+      done.delete(id); if (m && m.px) return m;
+    }
+    const px = local(a); if (PGStream.due()) yield;
+    return { px, mk: b ? local(b) : null };
+  }
+  // Only the 2D fallback still wants a canvas: made on first use.
+  function ground(c) { if ('px' in c) return; c.px = null; let own = null;
+    Object.defineProperty(c, 'ground', { configurable: true, enumerable: false, set(v) { own = v; }, get() {
+      if (!own && c.px) { own = document.createElement('canvas'); own.width = own.height = CS; own.getContext('2d').putImageData(new ImageData(c.px, CS, CS), 0, 0); } return own; } }); }
+  return { Recorder, render, ground };
+})();
+// 4.10.0: a generator that pauses when the frame budget is spent. The 3D view samples this picture at one texel per world unit,
+// so it is painted at that size (a quarter of the old pixels); the double-size canvas is only for the 2D fallback.
+let paintPrep = null;
+function paintChunk(c) { PGStream.run(paintSteps(c)); }
+function* paintSteps(c) {
+  if (paintPrep) paintPrep(c);
+  const due = PGStream.due, GS = CH.flat ? 2 : 1;
   const X0 = c.x, Y0 = c.y, N = CG + 1, WF = c.WF;
-  // Kept in main memory: the 3D view reads these pixels back once, which must not wait for the GPU.
-  const g = document.createElement('canvas'); g.width = g.height = CS * GS; const ctx = g.getContext('2d', { willReadFrequently: true });
+  const rec = CH.flat || !SMOOTH ? null : new PGPainter.Recorder(), flush = due;
+  let g = null, ctx = rec; if (!rec) { g = document.createElement('canvas'); g.width = g.height = CS * GS; ctx = g.getContext('2d'); }
+  const bog = typeof isSwamp === 'function' && !!([...swampsAround(c.cx, c.cy)].some(s => s.x + s.rad > X0 - 20 && s.x - s.rad < X0 + CS + 20 && s.y + s.rad > Y0 - 20 && s.y - s.rad < Y0 + CS + 20) || (s => s && s.x + s.rad > X0 - 20 && s.x - s.rad < X0 + CS + 20 && s.y + s.rad > Y0 - 20 && s.y - s.rad < Y0 + CS + 20)(starterSwamp()));
   // 1) colour field at 4 units/px (128x128) — biome sampled on a 16-unit grid and interpolated
   const B = 33, BC = 7, BM = new Float32Array(B * B * BC);
-  for (let j = 0; j < B; j++) for (let i = 0; i < B; i++) { const wx = X0 + i * 16, wy = Y0 + j * 16, b = biome(wx, wy), o = (j * B + i) * BC; BM[o] = b.forest; BM[o + 1] = b.rocky; BM[o + 2] = b.autumn; BM[o + 3] = b.dry; BM[o + 4] = b.m; BM[o + 5] = vnoise(wx / 150, wy / 150, 1); BM[o + 6] = vnoise(wx / 40, wy / 40, 7); }
-  const [lc, lx] = mkCanvas(CG, CG), id = lx.createImageData(CG, CG), d = id.data, col = [0, 0, 0], V = new Float32Array(BC);
+  for (let j = 0; j < B; j++) { if (due()) yield; for (let i = 0; i < B; i++) { const wx = X0 + i * 16, wy = Y0 + j * 16, b = biome(wx, wy), o = (j * B + i) * BC; BM[o] = b.forest; BM[o + 1] = b.rocky; BM[o + 2] = b.autumn; BM[o + 3] = b.dry; BM[o + 4] = b.m; BM[o + 5] = vnoise(wx / 150, wy / 150, 1); BM[o + 6] = vnoise(wx / 40, wy / 40, 7); } }
+  const d = new Uint8ClampedArray(CG * CG * 4), col = [0, 0, 0], V = new Float32Array(BC);
   const mixc = (t, k) => { col[0] += (t[0] - col[0]) * k; col[1] += (t[1] - col[1]) * k; col[2] += (t[2] - col[2]) * k; };
   let hs = (hsh(c.cx, c.cy, 41) * 4294967295) >>> 0;
-  for (let y = 0; y < CG; y++) for (let x = 0; x < CG; x++) {
+  for (let y = 0; y < CG; y++) { if ((y & 3) === 0 && due()) yield; for (let x = 0; x < CG; x++) {
     const fx = (x * 4 + 2) / 16, fy = (y * 4 + 2) / 16, ix = Math.min(B - 2, fx | 0), iy = Math.min(B - 2, fy | 0), u = fx - ix, v = fy - iy;
     const o00 = (iy * B + ix) * BC, o10 = o00 + BC, o01 = o00 + B * BC, o11 = o01 + BC, w00 = (1 - u) * (1 - v), w10 = u * (1 - v), w01 = (1 - u) * v, w11 = u * v;
     for (let k = 0; k < BC; k++) V[k] = BM[o00 + k] * w00 + BM[o10 + k] * w10 + BM[o01 + k] * w01 + BM[o11 + k] * w11;
@@ -6361,19 +6507,22 @@ function paintChunk(c) {
     if (wv > -0.04) { const k = 1 - (-Math.min(0, wv) / 0.04); mixc(GCOL.mud, smooth(clamp(k * 1.6, 0, 1)) * 0.85); mixc(GCOL.wet, smooth(clamp((k - 0.6) * 2.5, 0, 1)) * 0.8);
       if (wv > -0.004) { const kw = clamp(wv / 0.09, 0, 1), a = smooth(clamp((wv + 0.004) / 0.008, 0, 1)); mixc([lerp(GCOL.sh[0], GCOL.dp[0], kw), lerp(GCOL.sh[1], GCOL.dp[1], kw), lerp(GCOL.sh[2], GCOL.dp[2], kw)], a); } }
     const wx = X0 + x * 4 + 2, wy = Y0 + y * 4 + 2;
-    if (typeof isSwamp === 'function' && isSwamp(wx, wy)) { mixc([58, 64, 28], 0.72); mixc([36, 42, 22], 0.35 + n2 * 0.25); if (n3 > 0.72) mixc([28, 38, 24], 0.5); }
+    if (bog && isSwamp(wx, wy)) { mixc([58, 64, 28], 0.72); mixc([36, 42, 22], 0.35 + n2 * 0.25); if (n3 > 0.72) mixc([28, 38, 24], 0.5); }
     const jt = (n3 - 0.5) * 7 * (wv > 0 ? 0.3 : 1), o = (y * CG + x) * 4; d[o] = col[0] + jt; d[o + 1] = col[1] + jt; d[o + 2] = col[2] + jt * 0.6; d[o + 3] = 255;
-  }
-  lx.putImageData(id, 0, 0); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(lc, 0, 0, CS * GS, CS * GS);
+  } }
+  let lc = 0; if (!rec) { lc = document.createElement('canvas'); lc.width = lc.height = CG; lc.getContext('2d').putImageData(new ImageData(d, CG, CG), 0, 0); }
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(lc, 0, 0, CS * GS, CS * GS);
   ctx.save(); ctx.scale(GS, GS); ctx.translate(-X0, -Y0);
   const r = R.make((hsh(c.cx, c.cy, 98) * 1e9) | 0), land = (x, y, m = -0.03) => c.wAt(x, y) < m;
+  if (flush()) yield;
   // 2) soft blotches
   // v1.18.16: blotches come from a per-chunk seed and the neighbours' blotches are painted too, so a blotch over the edge continues into the next chunk instead of being cut
-  const BL = blotSprites();
-  for (let nj = -1; nj <= 1; nj++) for (let ni = -1; ni <= 1; ni++) { const bx0 = X0 + ni * CS, by0 = Y0 + nj * CS, rb = R.make((hsh(c.cx + ni, c.cy + nj, 97) * 1e9) | 0);
+  const BL = rec ? [1, 2, 3] : blotSprites();
+  for (let nj = -1; nj <= 1; nj++) for (let ni = -1; ni <= 1; ni++) { const bx0 = X0 + ni * CS, by0 = Y0 + nj * CS, rb = R.make((hsh(c.cx + ni, c.cy + nj, 97) * 1e9) | 0); if (flush()) yield;
     for (let i = 0; i < 70; i++) { const x = bx0 + rb() * CS, y = by0 + rb() * CS, rad = rb.range(10, 44), al = rb.range(0.08, 0.14), sp = BL[rb() < 0.5 ? 0 : rb() < 0.7 ? 1 : 2];
       if (x + rad < X0 || x - rad > X0 + CS || y + rad < Y0 || y - rad > Y0 + CS) continue; if (!(waterV(x, y) < -0.03)) continue; /* exact water test: both chunks agree */ ctx.globalAlpha = al; ctx.drawImage(sp, x - rad, y - rad, rad * 2, rad * 2); } }
   ctx.globalAlpha = 1;
+  if (flush()) yield;
   // 3) shore pebbles
   for (let i = 0; i < 160; i++) { const x = X0 + r() * CS, y = Y0 + r() * CS, v = c.wAt(x, y); if (v < -0.03 || v > -0.004) continue; D.ell(ctx, x, y, r.range(0.8, 2.6), r.range(0.6, 1.8), r() < 0.5 ? '#7a746a' : '#5e5a52', 'rgba(20,16,12,0.7)', 0.4); }
   // water: inner shore shadow + bright rim (drawn as dots along the 0 contour)
@@ -6381,28 +6530,34 @@ function paintChunk(c) {
     if (v < 0) { ctx.fillStyle = 'rgba(90,70,48,0.35)'; ctx.beginPath(); ctx.ellipse(x, y, 2.2, 1.2, 0, 0, TAU); ctx.fill(); }
     else if (v < 0.005) { ctx.fillStyle = 'rgba(186,210,222,0.42)'; ctx.beginPath(); ctx.ellipse(x, y, 2.6, 1.15, 0, 0, TAU); ctx.fill(); }
     else { ctx.fillStyle = 'rgba(12,24,40,0.28)'; ctx.beginPath(); ctx.ellipse(x, y, 2.4, 1.1, 0, 0, TAU); ctx.fill(); } }
+  if (flush()) yield;
   for (const p of c.paint) if (p.k === 'garden' || p.k === 'clearing' || p.k === 'apronRock') paintFeature(ctx, p, r);
   // 4) roads
-  paintRoads(ctx, c, r);
+  if (flush()) yield;
+  paintRoads(ctx, c, r); if (flush()) yield;
   for (const p of c.paint) if (p.k === 'vpaths') paintVillagePaths(ctx, p.V, r, c);
   for (const p of c.paint) if (p.k === 'apron') { const b = p.b; ctx.fillStyle = 'rgba(10,14,8,0.35)'; ctx.beginPath(); ctx.roundRect(b.x - 6, b.y - 4, b.w + 12, b.h + 10, 8); ctx.fill(); }
-  paintPuddles(ctx, c, r); if (typeof paintSwamp === 'function') paintSwamp(ctx, c, r); paintLitter(ctx, c, r);
+  if (flush()) yield;
+  paintPuddles(ctx, c, r); if (due()) yield; if (bog) paintSwamp(ctx, c, r); if (flush()) yield; paintLitter(ctx, c, r);
   // 5) grass blades, batched by colour
   const blades = [['rgba(110,140,64,0.55)', []], ['rgba(28,44,22,0.5)', []], ['rgba(140,150,80,0.45)', []], ['rgba(60,90,40,0.6)', []]];
   const nearRoad = roadDist(X0 + CS / 2, Y0 + CS / 2) < CS;
-  for (let i = 0; i < 4200; i++) { const x = X0 + r() * CS, y = Y0 + r() * CS; if (!land(x, y, -0.02)) continue; if (typeof swampNear === 'function' ? swampNear(x, y, 14) : (typeof isSwamp === 'function' && isSwamp(x, y))) continue; if (nearRoad && roadDist(x, y) < ROAD_HW + 4) continue; if (c.noGrass && c.noGrass(x, y)) continue; if (c.puddles && c.puddles.length && c.puddles.some(q => Math.abs(x - q.x) < q.rx + 2 && Math.abs(y - q.y) < q.ry + 2)) continue;
+  for (let i = 0; i < 4200; i++) { if ((i & 127) === 0 && due()) yield; const x = X0 + r() * CS, y = Y0 + r() * CS; if (!land(x, y, -0.02)) continue; if (bog && swampNear(x, y, 14)) continue; if (nearRoad && roadDist(x, y) < ROAD_HW + 4) continue; if (c.noGrass && c.noGrass(x, y)) continue; if (c.puddles && c.puddles.length && c.puddles.some(q => Math.abs(x - q.x) < q.rx + 2 && Math.abs(y - q.y) < q.ry + 2)) continue;
     const n = vnoise(x / 30, y / 30, 9); if (r() > 0.35 + n * 0.8) continue; const b = blades[r() < 0.5 ? (n > 0.5 ? 0 : 3) : (r() < 0.6 ? 1 : 2)][1]; const h = r.range(1.5, 3.5), lean = r.range(-1.2, 1.2); b.push(x, y, x + lean, y - h); }
-  ctx.lineCap = 'round'; ctx.lineWidth = 0.7; for (const [cl, arr] of blades) { ctx.beginPath(); for (let i = 0; i < arr.length; i += 4) { ctx.moveTo(arr[i], arr[i + 1]); ctx.lineTo(arr[i + 2], arr[i + 3]); } ctx.strokeStyle = cl; ctx.stroke(); }
+  ctx.lineCap = 'round'; ctx.lineWidth = 0.7; for (const [cl, arr] of blades) { ctx.beginPath(); for (let i = 0; i < arr.length; i += 4) { ctx.moveTo(arr[i], arr[i + 1]); ctx.lineTo(arr[i + 2], arr[i + 3]); } ctx.strokeStyle = cl; ctx.stroke(); if (flush()) yield; }
   // 6) flower clusters
   for (let k = 0; k < 7; k++) { const cx = X0 + 16 + r() * (CS - 32), cy = Y0 + 16 + r() * (CS - 32); if (!land(cx, cy, -0.05) || roadDist(cx, cy) < ROAD_HW + 10 || (typeof isSwamp === 'function' && isSwamp(cx, cy))) continue; const cl = r.pick(['#e8e0d0', '#e8c84a', '#b88ad8', '#e87a6a']); for (let i = 0; i < 9; i++) { const x = cx + r.range(-12, 12), y = cy + r.range(-8, 8); D.line(ctx, [[x, y + 2], [x, y]], 'rgba(40,70,30,0.8)', 0.5); D.ell(ctx, x, y, 0.9, 0.9, cl, null); } }
+  if (flush()) yield;
   // 7) leaf litter / needles under trees (one path per colour)
   const lit = new Map(); const addL = (cl, x, y, rx, ry) => { let a = lit.get(cl); if (!a) lit.set(cl, a = []); a.push(x, y, rx, ry); };
   for (const t of c.trees) { if (roadDist(t.x, t.y) < ROAD_HW + 30) continue; if (t.kind === 'pine') { for (let i = 0; i < 14; i++) addL('rgba(90,60,30,0.35)', t.x + r.range(-22, 22), t.y + r.range(-8, 10), r.range(1, 2.5), 0.6); continue; } for (let i = 0; i < 26; i++) { const a = r() * TAU, dd = Math.sqrt(r()) * 32; addL(rgba(t.leaf[1 + (i % 3)], 0.8), t.x + Math.cos(a) * dd, t.y + Math.sin(a) * dd * 0.6, 1.2, 0.8); } }
-  for (const [cl, a] of lit) { ctx.beginPath(); for (let i = 0; i < a.length; i += 4) { ctx.moveTo(a[i] + a[i + 2], a[i + 1]); ctx.ellipse(a[i], a[i + 1], a[i + 2], a[i + 3], 0, 0, TAU); } ctx.fillStyle = cl; ctx.fill(); }
+  for (const [cl, a] of lit) { ctx.beginPath(); for (let i = 0; i < a.length; i += 4) { ctx.moveTo(a[i] + a[i + 2], a[i + 1]); ctx.ellipse(a[i], a[i + 1], a[i + 2], a[i + 3], 0, 0, TAU); } ctx.fillStyle = cl; ctx.fill(); if (flush()) yield; }
   ctx.restore();
-  c.ground = g;
-  if (!SMOOTH && typeof pixelGround === 'function') c.ground = pixelGround(g);
-  if (typeof mapCapture === 'function') mapCapture(c);
+  PGPainter.ground(c);
+  if (rec) { let mr = null; if (roadLines(c).length) PGWorld.roadMarks(c, mr = new PGPainter.Recorder()); if (due()) yield; const o = yield* PGPainter.render(rec, d, mr); c.ground = null; c.px = o.px; c.mk = o.mk; }
+  else { c.px = c.mk = null; c.ground = !SMOOTH && typeof pixelGround === 'function' ? pixelGround(g) : g; }
+  if (due()) yield;
+  yield* mapCaptureSteps(c);
   delete c.paint;
 }
 function roadLines(c) { // polylines of road centre-lines crossing this chunk (+ margin)
@@ -7105,6 +7260,7 @@ function hurtEnemy(e, dmg, src) {
 const PAYS_COINS = (e) => !!(e && e.def && (e.def.group === 'bandit' || e.def.group === 'military'));
 function killEnemy(e, dirx, src) {
   e.dead = true; e.deadT = 0; e.fall = dirx >= 0 ? 1 : -1; ev('die', e.x, e.y, { key: e.key });
+  e.atk = 0; e.charge = 0; e.run = false; e._deadX410 = e.x; e._deadY410 = e.y; if (e.anim === 'walk' || e.anim === 'run' || e.anim === 'attack') e.anim = 'idle'; // 04.10.0
   if (e.id && !e.wave && G.scene === WORLD) G.deaths[e.id] = nowMin();
   const byPlayer = !src || src === G.player || src.kind === 'player';
   if (byPlayer) {
@@ -7153,7 +7309,11 @@ function updateEnt(e, dt) {
   const def = CHARS[e.key];
   if (G.uiOpen && G.uiOpen !== 'menu' && !e.dead) { e.at += dt * 2.2; if (e.anim === 'attack') e.anim = 'idle'; return; }
   if (e.hit > 0) e.hit -= dt;
-  if (e.dead) { e.deadT += dt; e.alpha = clamp(1 - (e.deadT - 9) / 1.2, 0, 1); return; }
+  if (e.dead) { e.deadT += dt; e.alpha = clamp(1 - (e.deadT - 9) / 1.2, 0, 1);
+    // 04.10.0: corpses stay where they fell, in a still pose.
+    if (e._deadX410 == null) { e._deadX410 = e.x; e._deadY410 = e.y; } else { e.x = e._deadX410; e.y = e._deadY410; }
+    e.atk = 0; e.charge = 0; e.run = false; if (e.anim === 'walk' || e.anim === 'run' || e.anim === 'attack') e.anim = 'idle';
+    return; }
   const p = G.player;
   if (e.kind === 'enemy') { updateEnemy(e, dt, def, p); return; }
   if (e.kind === 'npc' || e.kind === 'pet') { updateAlly(e, dt, p); return; }
@@ -8519,16 +8679,18 @@ function resetProgress() { PGVault.reset(); try { localStorage.removeItem(SAVE_K
 function viewRect(pad) { const c = G.cam, p = G.player; if (c && c.w > 10) return [c.x - pad, c.y - pad, c.x + c.w + pad, c.y + c.h + pad]; return [p.x - 400 - pad, p.y - 300 - pad, p.x + 400 + pad, p.y + 300 + pad]; }
 function preloadChunks(sync) {
   if (G.scene !== WORLD) return; const p = G.player;
+  const cold = !getChunk(Math.floor(p.x / CS), Math.floor(p.y / CS)); // 4.10.0: a teleport loads its surroundings at once, walking and driving stream them in slices
   if (sync && G.cam) { G.cam.x = p.x - G.cam.w/2; G.cam.y = p.y - G.cam.h/2; }
   const vr = sync ? [p.x - 700, p.y - 500, p.x + 700, p.y + 500] : viewRect(300);
-  for (let j = Math.floor(vr[1] / CS); j <= Math.floor(vr[3] / CS); j++) for (let i = Math.floor(vr[0] / CS); i <= Math.floor(vr[2] / CS); i++) ensureChunk(i, j);
+  if (sync || cold) for (let j = Math.floor(vr[1] / CS); j <= Math.floor(vr[3] / CS); j++) for (let i = Math.floor(vr[0] / CS); i <= Math.floor(vr[2] / CS); i++) ensureChunk(i, j);
+  else PGStream.tick(p);
   // the 3x3 around the player (collision for entities) + prefetch ring: one new chunk per frame at most
   const pf = viewRect(MOBILE ? 300 : 420), pcx = Math.floor(p.x / CS), pcy = Math.floor(p.y / CS); let best = null, bd = 1e9;
-  for (let j = Math.min(pcy - 1, Math.floor(pf[1] / CS)); j <= Math.max(pcy + 1, Math.floor(pf[3] / CS)); j++) for (let i = Math.min(pcx - 1, Math.floor(pf[0] / CS)); i <= Math.max(pcx + 1, Math.floor(pf[2] / CS)); i++) { const c = getChunk(i, j); if (c) { c.used = performance.now(); continue; } const d = Math.hypot((i + 0.5) * CS - p.x, (j + 0.5) * CS - p.y); if (d < bd) { bd = d; best = [i, j]; } }
-  if (best && (sync || G.frame % (MOBILE ? 3 : 2) === 0)) ensureChunk(best[0], best[1]);
+  if (sync) for (let j = Math.min(pcy - 1, Math.floor(pf[1] / CS)); j <= Math.max(pcy + 1, Math.floor(pf[3] / CS)); j++) for (let i = Math.min(pcx - 1, Math.floor(pf[0] / CS)); i <= Math.max(pcx + 1, Math.floor(pf[2] / CS)); i++) { const c = getChunk(i, j); if (c) { c.used = performance.now(); continue; } const d = Math.hypot((i + 0.5) * CS - p.x, (j + 0.5) * CS - p.y); if (d < bd) { bd = d; best = [i, j]; } }
+  if (best) ensureChunk(best[0], best[1]);
   preloadBig(sync);
   // LRU eviction, never inside the prefetch area (otherwise it would rebuild what it just dropped)
-  if (CH.map.size > CH.max) { const inPf = (c) => ((c.cx + 1) * CS > pf[0] && c.cx * CS < pf[2] && (c.cy + 1) * CS > pf[1] && c.cy * CS < pf[3]) || bigChunkNear(c, BIG_PAD);
+  if (CH.map.size > CH.max) { const inPf = (c) => ((c.cx + 1) * CS > pf[0] && c.cx * CS < pf[2] && (c.cy + 1) * CS > pf[1] && c.cy * CS < pf[3]) || PGStream.keeps(c, p) || bigChunkNear(c, BIG_PAD);
     const arr = [...CH.map.values()].filter(c => !inPf(c) && !(Math.abs(c.cx - pcx) <= 1 && Math.abs(c.cy - pcy) <= 1)).sort((a, b) => a.used - b.used);
     for (let k = 0; k < arr.length && CH.map.size > CH.max; k++) CH.map.delete(ckey(arr[k].cx, arr[k].cy)); }
 }
@@ -8579,7 +8741,7 @@ function preloadBig(sync) {   // one chunk per frame (all of them on a sync load
   for (const r of rs) { if (r.x1 < vr[0] || r.x0 > vr[2] || r.y1 < vr[1] || r.y0 > vr[3]) continue;
     for (let j = Math.floor(r.y0 / CS); j <= Math.floor(r.y1 / CS); j++) for (let i = Math.floor(r.x0 / CS); i <= Math.floor(r.x1 / CS); i++) { const c = getChunk(i, j); if (c) { c.used = performance.now(); continue; }
       if (sync) { ensureChunk(i, j); continue; } const d = Math.hypot((i + 0.5) * CS - p.x, (j + 0.5) * CS - p.y); if (d < bd) { bd = d; best = [i, j]; } } }
-  if (best) ensureChunk(best[0], best[1]); }
+  if (best) PGStream.want(best[0], best[1]); }
 const BIG_PAD = 900;
 function updateParticles(dt) {
   for (const f of sceneFires()) { if (Math.random() < dt * (f.barrel ? 9 : 22)) G.parts.push({ k: 'ember', x: f.x + (Math.random() - 0.5) * 10 * f.s, y: f.y - 6 * f.s, vx: (Math.random() - 0.5) * 14, vy: -26 - Math.random() * 30, life: 1 + Math.random() * 1.2, max: 2.2, ph: Math.random() * 6 });
@@ -9352,8 +9514,17 @@ class SoundEngine {
     }
     // music: one chord every 8 s, plus sparse plucks
     const bar = 8, prog = [[220, 261.6, 329.6], [174.6, 220, 261.6], [196, 246.9, 293.7], [164.8, 207.7, 246.9]];
-    let k = Math.ceil(this.ambUntilMusic === undefined ? t0 / bar : this.ambUntilMusic);
-    while (k * bar < t1) { const w = k * bar, ch = prog[k % 4]; for (const f of ch) { for (const det of [-3, 3]) { const o = this.ac.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f / 2; o.detune.value = det; const lp = this.ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 700; const g = this.ac.createGain(); g.gain.setValueAtTime(0.0001, w); g.gain.linearRampToValueAtTime(0.06, w + 2.5); g.gain.setValueAtTime(0.06, w + 5.5); g.gain.linearRampToValueAtTime(0.0001, w + 8.6); o.connect(lp); lp.connect(g); g.connect(this.mus); o.start(w); o.stop(w + 8.8); } }
+    // 04.10.0: the first chord starts right away (t0 + 0.02) with a short attack instead of waiting for the next 8 s grid line.
+    if (this.ambUntilMusic === undefined) {
+      const w = t0 + 0.02, ch = prog[0];
+      for (const f of ch) { for (const det of [-3, 3]) { const o = this.ac.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f / 2; o.detune.value = det; const lp = this.ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 700; const g = this.ac.createGain(); g.gain.setValueAtTime(0.0001, w); g.gain.linearRampToValueAtTime(0.06, w + 0.35); g.gain.setValueAtTime(0.06, w + 5.5); g.gain.linearRampToValueAtTime(0.0001, w + 8.6); o.connect(lp); lp.connect(g); g.connect(this.mus); o.start(w); o.stop(w + 8.8); } }
+      const pent0 = [440, 523.3, 587.3, 659.3, 784]; for (let i = 0; i < 2; i++) { const f = pent0[Math.floor(r() * pent0.length)], tt = w + 0.05 + i * 0.9; this.tone('triangle', tt, 1.6, f, f, this.mus, 0.35, 0.02); }
+      this.musicShift410 = w; // later chords keep the 8 s spacing from this first chord
+      this.ambUntilMusic = 1;
+    }
+    let k = this.ambUntilMusic;
+    const shift = this.musicShift410 || 0;
+    while (k * bar + shift < t1) { const w = k * bar + shift, ch = prog[k % 4]; for (const f of ch) { for (const det of [-3, 3]) { const o = this.ac.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f / 2; o.detune.value = det; const lp = this.ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 700; const g = this.ac.createGain(); g.gain.setValueAtTime(0.0001, w); g.gain.linearRampToValueAtTime(0.06, w + 2.5); g.gain.setValueAtTime(0.06, w + 5.5); g.gain.linearRampToValueAtTime(0.0001, w + 8.6); o.connect(lp); lp.connect(g); g.connect(this.mus); o.start(w); o.stop(w + 8.8); } }
       const pent = [440, 523.3, 587.3, 659.3, 784, 880]; for (let i = 0; i < 4; i++) if (r() < 0.6) { const f = pent[Math.floor(r() * pent.length)] * (k % 4 === 1 ? 0.8909 : 1), tt = w + 1 + i * 1.7 + r() * 0.3; this.tone('triangle', tt, 1.6, f, f, this.mus, 0.35, 0.004); this.tone('sine', tt, 1.2, f * 2, f * 2, this.mus, 0.08, 0.004); }
       k++; }
     this.ambUntilMusic = k; this.ambUntil = Math.max(this.ambUntil, t1);
@@ -9557,7 +9728,7 @@ const KIT = {
 </script>
 <script>
 'use strict';
-const GAME_VER = '4.9.9';
+const GAME_VER = '4.10.0';
 // ===== DOM UI: HUD, objectives, compass, hotbar, inventory, journal, trader, bestiary, settings, menu, welcome, death screen =====
 const SVG = { food: ico('meat'), play2: ico('tv'), shield: ico('shield', 'shield'), bag: ico('bag'), book: ico('book'), skull: ico('skull'), gear: ico('gear'), sndOn: ico('sndOn'), sndOff: ico('sndOff'), pause: ico('pause'), play: ico('play'),
   heart: ico('heart'), coin: ico('coin', 'coin'), ammo: ico('ammo', 'ammo'), trash: ico('trash'), signal: ico('signal'), sword: ico('knife'), moon: ico('moon'), sun: ico('sun'), hand: ico('hand'), star: ico('star'), close: ico('close'), map: ico('map'), skill: ico('skill'), wheel: ico('wheel') };
@@ -16790,10 +16961,11 @@ function unpackExplored(s) {
   } catch (e) {}
   return out;
 }
-function mapBake(cx, cy) {
+function mapBake(cx, cy) { return PGStream.run(mapSteps(cx, cy)); }
+function* mapSteps(cx, cy) {
   const TS = MAP.TS, [t, ctx] = mkCanvas(TS, TS), id = ctx.createImageData(TS, TS), d = id.data, step = CS / TS, X0 = cx * CS, Y0 = cy * CS;
   const typ = new Uint8Array(TS * TS); // 1 = water, 0 = land
-  for (let j = 0; j < TS; j++) for (let i = 0; i < TS; i++) {
+  for (let j = 0; j < TS; j++) { if (PGStream.due()) yield; for (let i = 0; i < TS; i++) {
     const wx = X0 + (i + 0.5) * step, wy = Y0 + (j + 0.5) * step, o = (j * TS + i) * 4;
     const wv = waterV(wx, wy), rd = roadDist(wx, wy);
     let r, g, b;
@@ -16808,7 +16980,7 @@ function mapBake(cx, cy) {
       else { r = 138; g = 168; b = 90; }
     }
     d[o] = r; d[o + 1] = g; d[o + 2] = b; d[o + 3] = 255;
-  }
+  } }
   // outlined water: darken any water texel next to land (4-neighbour, wraps not needed)
   for (let j = 0; j < TS; j++) for (let i = 0; i < TS; i++) {
     if (!typ[j * TS + i]) continue;
@@ -16820,6 +16992,7 @@ function mapBake(cx, cy) {
   return t;
 }
 function mapCapture(c) { if (!c) return; MAP.thumbs.set(mapKey(c.cx, c.cy), mapBake(c.cx, c.cy)); }
+function* mapCaptureSteps(c) { const k = mapKey(c.cx, c.cy); if (!MAP.thumbs.has(k)) MAP.thumbs.set(k, yield* mapSteps(c.cx, c.cy)); }
 function mapThumb(cx, cy) {
   const k = mapKey(cx, cy); const hit = MAP.thumbs.get(k); if (hit) return hit;
   const t = mapBake(cx, cy); MAP.thumbs.set(k, t); return t;
@@ -17350,7 +17523,7 @@ MAP.frame = function () {
   const pos = G.scene === WORLD ? G.player : (G.worldPos || G.player);
   if (pos) mapRevealAt(pos.x || G.player.x, pos.y || G.player.y);
   // bake a couple of queued thumbs per frame (budget)
-  let n = 0; while (MAP.queue.length && n++ < 2) { const [cx, cy] = MAP.queue.shift(); if (!MAP.thumbs.has(mapKey(cx, cy))) mapThumb(cx, cy); }
+  let n = 0; while (MAP.queue.length && n++ < 1) { const [cx, cy] = MAP.queue.shift(); if (!MAP.thumbs.has(mapKey(cx, cy))) mapThumb(cx, cy); }
   if (G.uiOpen === 'map') { if (G.frame % 2 === 0) mapDrawFull(); }
   else if (G.frame % 2 === 0) mapDrawMini();
 };
@@ -17479,13 +17652,20 @@ function setupInput() {
   document.addEventListener('contextmenu', (e) => e.preventDefault());
   document.addEventListener('gesturestart', (e) => e.preventDefault());
 }
-function unlockAudio() { if (RECORD) return; try { if (!window.SND) { const ac = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'playback' }); window.SND = new SoundEngine(ac, 7, false); } if (window.SND && window.SND.ac && window.SND.ac.state === 'suspended' && !UI.muted) window.SND.ac.resume().catch(()=>{}); applyAudioState(); } catch (e) { console.warn(e); } }
+function kickMenuMusic410() {
+  // 04.10.0: schedule the first music chord immediately once the audio clock runs.
+  const snd = window.SND; if (!snd || !snd.ac || snd.ac.state !== 'running' || UI.musicOn === false || UI.muted) return;
+  try { if (!G.amb) G.amb = { fire: 0, water: 0, night: 0.3, inside: 0, barrel: 0, firePan: 0, waterPan: 0 }; snd.ambience(G.amb, G.t || 0); } catch (e) {}
+}
+function unlockAudio() { if (RECORD) return; try { if (!window.SND) { const ac = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'playback' }); window.SND = new SoundEngine(ac, 7, false); } if (window.SND && window.SND.ac && window.SND.ac.state === 'suspended' && !UI.muted) { const pr = window.SND.ac.resume(); if (pr && pr.then) pr.then(kickMenuMusic410).catch(()=>{}); } applyAudioState(); kickMenuMusic410(); } catch (e) { console.warn(e); } }
 // 4.9.9: menu music. Unlock on the first gesture anywhere, menu buttons included (browsers forbid audio before a gesture).
 (function menuAudio499(){
-  const kick=()=>{ unlockAudio(); };
+  const kick=()=>{ unlockAudio(); kickMenuMusic410(); };
   for (const evn of ['pointerdown','touchstart','keydown']) addEventListener(evn, kick, {capture:true, passive:true});
 })();
 let pgBackground = false;
+// 04.10.0: direct autoplay when the browser allows it; otherwise the first gesture starts the music.
+try { unlockAudio(); kickMenuMusic410(); } catch (e) {}
 function applyAudioState() {
   const sound=window.SND;
   if(!sound)return;
@@ -19134,7 +19314,7 @@ const HD = {};
   HD.lazy = (W, H, ax, ay, draw) => {
     let st = null; const s = {};
     const ensure = () => {
-      if (st) return st; const K = SB; const [cv, x] = mkCanvas(W * K, H * K); x.scale(K, K); x.translate(ax, ay); draw(x);
+      if (st) return st; const K = SB; const [cv, x] = mkRead(W * K, H * K); x.scale(K, K); x.translate(ax, ay); draw(x);
       const w = cv.width, h = cv.height, d = x.getImageData(0, 0, w, h).data; let x0 = w, y0 = h, x1 = -1, y1 = -1;
       for (let yy = 0; yy < h; yy++) { const row = yy * w * 4; for (let i = 0; i < w; i++) if (d[row + i * 4 + 3] > 6) { if (i < x0) x0 = i; if (i > x1) x1 = i; if (yy < y0) y0 = yy; if (yy > y1) y1 = yy; } }
       if (x1 < 0) { x0 = y0 = 0; x1 = y1 = 1; } const pd = 2 + Math.ceil((HD.RIM || 0) * K); x0 = Math.max(0, x0 - pd); y0 = Math.max(0, y0 - pd); x1 = Math.min(w - 1, x1 + pd); y1 = Math.min(h - 1, y1 + pd);
@@ -25677,6 +25857,7 @@ Object.assign(STR.en, { mapFactory: 'Dawn Works', mapToGoal: 'To the goal' });
   CH.bigs.push(() => { const s = siteOf(); if (!s) return null; const R = featRect(s); return { x0: R.x0, y0: R.y0, x1: R.x1, y1: R.y1 }; });
   function invalidateChunks(s) {  // chunks that were already built around the site must be rebuilt with the factory in them
     if (!CH || !CH.map) return;
+    PGStream.clear();
     const R = featRect(s);
     for (let i = Math.floor(R.x0 / CS); i <= Math.floor(R.x1 / CS); i++)
       for (let j = Math.floor(R.y0 / CS); j <= Math.floor(R.y1 / CS); j++) CH.map.delete(ckey(i, j));
@@ -27200,24 +27381,22 @@ const V1816 = { frz: { n: 0, run: 0, on: true }, leg: { v: new Set(), c: new Set
         if (L.some(q => q._k === pk)) continue;
         L.push(Object.assign({ _k: pk }, p));
         const c = CH.map.get(k);
-        if (c && c !== cur && c.ground && !(cur && cur.cx === i && cur.cy === j)) { repaintQ.add(k); if (!repaintT) repaintT = setTimeout(flushRepaint, 0); }
+        if (c && c !== cur && (c.px || c.ground) && !(cur && cur.cx === i && cur.cy === j)) { repaintQ.add(k); if (!repaintT) repaintT = setTimeout(flushRepaint, 0); }
       }
     } catch (e) {}
     return r;
   };
   function flushRepaint() {
     repaintT = 0; const q = repaintQ; repaintQ = new Set();
-    for (const k of q) { const c = CH.map.get(k); if (!c || !c._paint0) continue; try { c.paint = c._paint0.slice(); paintChunk(c); c.pgDirty=true; } catch (e) {} }
+    for (const k of q) { const c = CH.map.get(k); if (!c || !c._paint0) continue; c.paint = c._paint0.slice(); PGStream.repaint(c, paintSteps(c)); } // 4.10.0: in slices, not in one timer
   }
-  const _pc = paintChunk;
-  paintChunk = function (c) {
+  paintPrep = function (c) {
     try {
       c.paint = c.paint || [];
       const L = GP.get(ckey(c.cx, c.cy));
       if (L) for (const p of L) if (!c.paint.some(q => q.k === p.k && Math.abs(q.x - p.x) < 1 && Math.abs(q.y - p.y) < 1 && Math.abs((q.rx || 0) - p.rx) < 1)) c.paint.push(p);
       c._paint0 = c.paint.slice();
     } catch (e) {}
-    return _pc.apply(this, arguments);
   };
   const _rc = resetChunks;
   resetChunks = function () { GP.clear(); repaintQ.clear(); if (V1816.WR) V1816.WR.clear(); return _rc.apply(this, arguments); };
@@ -28675,7 +28854,7 @@ const B17 = (function () {
   // the base's defenders get no "threat" extras (the count on the quest panel is exact)
   const _ts = threatSpawn;
   threatSpawn = function (e, d) { if ((d && d.b17) || (e && e.b17)) return _ts.call(this, e, undefined); return _ts.apply(this, arguments); };
-  function dropChunks(s) { for (const [k, c] of [...CH.map]) if (c.x < s.x + HW + 200 && c.x + CS > s.x - HW - 200 && c.y < s.y + HH + 200 && c.y + CS > s.y - HH - 200) CH.map.delete(k); }
+  function dropChunks(s) { PGStream.clear(); for (const [k, c] of [...CH.map]) if (c.x < s.x + HW + 200 && c.x + CS > s.x - HW - 200 && c.y < s.y + HH + 200 && c.y + CS > s.y - HH - 200) CH.map.delete(k); }
 
   // ---------- kills ----------
   const _ke = killEnemy;
@@ -29684,7 +29863,7 @@ const B18 = (function () {
   };
   const _ts = threatSpawn;
   threatSpawn = function (e, d) { if ((d && d.b18) || (e && e.b18)) return _ts.call(this, e, undefined); return _ts.apply(this, arguments); };
-  function dropChunks(s) { for (const [k, c] of [...CH.map]) if (c.x < s.x + HW + 200 && c.x + CS > s.x - HW - 200 && c.y < s.y + HH + 400 && c.y + CS > s.y - HH - 200) CH.map.delete(k); }
+  function dropChunks(s) { PGStream.clear(); for (const [k, c] of [...CH.map]) if (c.x < s.x + HW + 200 && c.x + CS > s.x - HW - 200 && c.y < s.y + HH + 400 && c.y + CS > s.y - HH - 200) CH.map.delete(k); }
 
   // ---------- kills ----------
   function cleared(kind) {
@@ -31206,15 +31385,16 @@ const PGSpace = (() => {
   // Grade the actual terrain vertices, including unloaded neighbours. The same
   // queries are used by world generation so a house may straddle chunk edges.
   const sites=new Map();
-  let seed,home,fx,fy;
+  let seed,home,fx,fy,mx,my,memo=null;
   function base(b){return Math.fround(rawHeight(b.x+b.door,b.y+b.h))}
   function pads(cx,cy){
     const f=G.finalQ;
     if(seed!==WG.seed||home!==WG.home||fx!==f?.x||fy!==f?.y){
-      sites.clear();seed=WG.seed;home=WG.home;fx=f?.x;fy=f?.y;
+      sites.clear();memo=null;seed=WG.seed;home=WG.home;fx=f?.x;fy=f?.y;
     }
-    const key=cx+','+cy;
-    if(sites.has(key))return sites.get(key);
+    if(memo&&cx===mx&&cy===my&&sites.size)return memo;
+    const key=cx+','+cy;mx=cx;my=cy;
+    if(sites.has(key))return memo=sites.get(key);
     const px=cx*CS,py=cy*CS,list=[];
     function add(b){
       if(!b||b.x>px+CS+56||b.y>py+CS+56||b.x+b.w<px-56||b.y+b.h<py-66)return;
@@ -31232,7 +31412,7 @@ const PGSpace = (() => {
       const obj=site(x,y);if(obj&&obj.type==='cabin')add(obj.b);
     }
     if(sites.size>=64)sites.delete(sites.keys().next().value);
-    sites.set(key,list);return list;
+    sites.set(key,list);mx=cx;my=cy;return memo=list;
   }
   // Include the approach as well as the wall footprint. The mesh and the
   // contact query interpolate the same vertices, including across tile edges.
@@ -31264,6 +31444,18 @@ const PGSpace = (() => {
       grids.set(c,a);
     }
     return a;
+  }
+  // 4.10.0: fill the grid of a chunk a few rows at a time, ahead of its mesh.
+  function* gridSteps(c){
+    if(grids.has(c))return;
+    const a=new Float32Array(stride*stride);
+    for(let j=0;j<=side;j++){if(PGStream.due())yield;for(let i=0;i<=side;i++)a[j*stride+i]=sample(c.x+i*step,c.y+j*step)}
+    if(!grids.has(c))grids.set(c,a);
+  }
+  // Height of a point known to lie inside chunk c: no chunk lookup.
+  function within(c,x,y){
+    const a=grid(c),u=(x-c.x)/step,v=(y-c.y)/step,i=Math.min(side-1,u|0),j=Math.min(side-1,v|0),k=j*stride+i,f=u-i,g=v-j;
+    return f+g<=1?a[k]*(1-f-g)+a[k+1]*f+a[k+stride]*g:a[k+stride+1]*(f+g-1)+a[k+1]*(1-g)+a[k+stride]*(1-f);
   }
   function height(x,y) {
     const c=chunkAt(x,y);
@@ -31437,7 +31629,7 @@ const PGSpace = (() => {
     const offsetX=leftSeat*Math.cos(yaw),offsetY=leftSeat*Math.sin(yaw);
     return {eye:[p.x+backX*arm-offsetX,p.y+backY*arm-offsetY,z+dz*arm],yaw,pitch,body:m.body,dist:d,baseZ};
   }
-  return {step,side,stride,grid,height,ground,sample,base,rotate,motion,resetJump,advance,camera,eyeHeight};
+  return {step,side,stride,grid,gridSteps,within,height,ground,sample,base,rotate,motion,resetJump,advance,camera,eyeHeight};
 })();
 
 // Render preferences are device-local. No profile changes simulation, inventory,
@@ -31445,9 +31637,9 @@ const PGSpace = (() => {
 const PGQuality=(()=>{
   const key='pg_3d_display_v1';
   const profiles=[
-    {pixels:480000,scale:.76,far:392,detail:118,grass:420,leaf:3,tex:256,actor:86,shadows:0,particles:12,shards:16,images:25},
-    {pixels:1036800,scale:.94,far:437,detail:205,grass:1250,leaf:5,tex:512,actor:142,shadows:1,particles:32,shards:44,images:52},
-    {pixels:2073600,scale:1,far:568,detail:290,grass:2400,leaf:7,tex:1024,actor:217,shadows:2,particles:66,shards:80,images:80}
+    {pixels:480000,scale:.76,far:392,detail:175,grass:480,leaf:3,tex:256,actor:86,shadows:0,particles:12,shards:16,images:25},
+    {pixels:1036800,scale:.94,far:437,detail:250,grass:1250,leaf:5,tex:512,actor:142,shadows:1,particles:32,shards:44,images:52},
+    {pixels:2073600,scale:1,far:568,detail:335,grass:2400,leaf:7,tex:1024,actor:217,shadows:2,particles:66,shards:80,images:80}
   ];
   let tier=1,stats=false,sensitivity=1,rev=0,meter,frames=0,seconds=0;
   try{
@@ -31537,7 +31729,12 @@ const PGGraphics = (() => {
         highp float a=p.x*.021+p.y*.017;
         float gust=.55+.45*sin(a*1.7-time*.9);
         float k=uv.x>-1.5?uv.y:uv.y*.095*(1.+uv.y*.05);
-        if(uv.x<-1.5 && uv.x>-2.5)p.z-=uv.y*smoothstep(quality.z*.7,quality.z*.99,distance(p.xy,eye.xy));
+        if(uv.x<-1.5 && uv.x>-2.5){
+          // Every tuft has its own rank (fraction of the code) and rises from the ground at its own distance: no line, no popping.
+          highp float d=distance(p.xy,eye.xy);
+          float rank=(uv.x+2.45)/.9,share=1.25-1.03*smoothstep(quality.z*.14,quality.z*.78,d);
+          p.z-=uv.y*(1.-smoothstep(0.,.25,share-rank)*(1.-smoothstep(quality.z*.62,quality.z*.97,d)));
+        }
         k*=(.35+wind)*gust;
         p.x+=k*(sin(time*1.9+a*9.+p.y*.05)+.55);
         p.y+=k*.6*sin(time*1.5+a*11.+p.x*.04);
@@ -31678,6 +31875,9 @@ const PGGraphics = (() => {
     void main(){
       #if G==0
       if(mode==3.){
+        // 04.10.0: indoors and in caves the empty background is a dark interior tone, never the outdoor sky.
+        if(inside>2.5){gl_FragColor=vec4(finish(vec3(.018,.015,.017)),1.);return;}
+        if(inside>.5){gl_FragColor=vec4(finish(vec3(.045,.034,.028)),1.);return;}
         gl_FragColor=vec4(finish(heaven(normalize(front+rightV*screen.x/lens.x+upV*screen.y/lens.y))),1.);return;
       }
       if(mode==7.){
@@ -32036,7 +32236,7 @@ const PGGraphics = (() => {
       const q=tier===2?150:90,L=unit(air.L.map(v=>Math.round(v*q)/q)),X=unit([-L[1],L[0],0]);
       const Y=[L[1]*X[2]-L[2]*X[1],L[2]*X[0]-L[0]*X[2],L[0]*X[1]-L[1]*X[0]];
       const R=tier===2?235:180,size=tier===2?2048:1024,r1=tier===2?105:85,size1=tier===2?1024:512,z=PGSpace.ground(p.x,p.y);
-      const list=batches.filter(([b,d])=>d<R+90).map(b=>b[0]);
+      const list=batches.filter(([b,d])=>d<R+40).map(b=>b[0]);
       if(Math.hypot(p.x-statics.x,p.y-statics.y)>34){statics.x=p.x;statics.y=p.y;statics.z=z;statics.key=''}
       const key=L.join()+list.map(b=>b.solid.uid||(b.solid.uid=++serial)).join()+'|'+size;
       gl.useProgram(caster.pr);
@@ -32045,9 +32245,14 @@ const PGGraphics = (() => {
         gl.bindFramebuffer(gl.FRAMEBUFFER,m.fb);gl.viewport(0,0,m.size,m.size);gl.clearColor(1,1,1,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
         gl.uniform4f(c.sh,x,y,z,r);run();
       };
-      const emit=b=>{if(!b.n)return;gl.bindBuffer(gl.ARRAY_BUFFER,b.id);gl.vertexAttribPointer(0,3,gl.FLOAT,false,32,0);gl.vertexAttribPointer(1,3,gl.FLOAT,false,32,12);gl.vertexAttribPointer(2,2,gl.FLOAT,false,32,24);gl.drawArrays(gl.TRIANGLES,0,b.n)};
+      const emit=(b,part)=>{if(!b.n)return;gl.bindBuffer(gl.ARRAY_BUFFER,b.id);gl.vertexAttribPointer(0,3,gl.FLOAT,false,32,0);gl.vertexAttribPointer(1,3,gl.FLOAT,false,32,12);gl.vertexAttribPointer(2,2,gl.FLOAT,false,32,24);
+        if(!part){gl.drawArrays(gl.TRIANGLES,0,b.n);return}
+        // Only the cells inside the shadow circle, neighbours in the buffer joined into one call.
+        let s=-1,e=-1;
+        for(const k of b.cells){if(Math.hypot(k.x-statics.x,k.y-statics.y)>R+k.r+40)continue;if(k.s===e){e+=k.n;continue}if(e>s)gl.drawArrays(gl.TRIANGLES,s,e-s);s=k.s;e=s+k.n}
+        if(e>s)gl.drawArrays(gl.TRIANGLES,s,e-s)};
       const a=target(0,size),b=target(1,size1);
-      if(statics.key!==key){pass(a,statics.x,statics.y,statics.z,R,()=>list.forEach(b=>emit(b.solid)));statics.key=key}
+      if(statics.key!==key){pass(a,statics.x,statics.y,statics.z,R,()=>list.forEach(b=>{emit(b.solid,1);emit(b.leaf,1)}));statics.key=key}
       upload(cast,data);
       pass(b,p.x,p.y,z,r1,()=>emit(cast));
       gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,gl.drawingBufferWidth,gl.drawingBufferHeight);gl.clearColor(0,0,0,1);
@@ -32165,6 +32370,9 @@ const PGGraphics = (() => {
 <script>
 'use strict';
 // Geometry is batched by material. Static batches are owned by streamed chunks.
+// Corner order of a box: top, bottom, back, front, left, right; two triangles each.
+const BOX=new Float64Array(24),BOX_LIT=[1.09,.5,.67,.93,.84,.73];
+const BOX_IDX=[[4,5,7,6],[0,1,3,2],[0,1,5,4],[2,3,7,6],[0,2,6,4],[1,3,7,5]].flatMap(([a,b,c,d])=>[a,b,c,a,c,d]);
 class PGMesh {
   constructor(){this.data=[];this.pose(0,0,0)}
   pose(x,y,z,a=0,scale=1) {
@@ -32185,13 +32393,18 @@ class PGMesh {
   quad(a,b,c,d,col,lit=1){this.tri(a,b,c,col,lit);this.tri(a,c,d,col,lit)}
   // Tilt around local X for limbs, eaves and sloping props.
   box(x,y,z,w,d,h,col,tilt=0){
-    const c=Math.cos(tilt),s=Math.sin(tilt);
-    const p=(i,j,k)=>this.pt(x+i*w/2,y+(j*d*c-k*h*s)/2,z+(j*d*s+k*h*c)/2);
-    const a=p(-1,-1,-1),b=p(1,-1,-1),e=p(-1,1,-1),f=p(1,1,-1);
-    const A=p(-1,-1,1),B=p(1,-1,1),E=p(-1,1,1),F=p(1,1,1);
-    this.quad(A,B,F,E,col,1.09);this.quad(a,b,f,e,col,.5);
-    this.quad(a,b,B,A,col,.67);this.quad(e,f,F,E,col,.93);
-    this.quad(a,e,E,A,col,.84);this.quad(b,f,F,B,col,.73);
+    // 4.10.0: written out by hand - no temporary points, arrays or closures, so thousands of boxes leave nothing for the garbage collector.
+    const c=tilt?Math.cos(tilt):1,s=tilt?Math.sin(tilt):0,C=this.cos,S=this.sin,K=this.k,ox=this.x,oy=this.y,oz=this.z,P=BOX;
+    for(let q=0;q<8;q++){
+      const i=q&1?1:-1,j=q&2?1:-1,k=q&4?1:-1,X=x+i*w/2,Y=y+(j*d*c-k*h*s)/2,Z=z+(j*d*s+k*h*c)/2;
+      P[q*3]=ox+X*C-Y*S;P[q*3+1]=oy+X*S+Y*C;P[q*3+2]=oz+Z*K;
+    }
+    const n=typeof col==='number'?col:parseInt(col.slice(1),16),r=(n>>16&255)/255,g=(n>>8&255)/255,b=(n&255)/255,o=this.data;
+    for(let q=0;q<6;q++){
+      if(q===1&&this.grounded)continue; // the underside of something standing on the ground
+      const l=BOX_LIT[q],R=r*l,G=g*l,B=b*l;
+      for(let v=0;v<6;v++){const t=BOX_IDX[q*6+v]*3;o.push(P[t],P[t+1],P[t+2],R,G,B,0,0)}
+    }
   }
   // Eight-sided profile for softly cut corners, with a narrower upper ring.
   bevel(x,y,z,w,d,h,col,r=.7,taper=1){
@@ -33584,6 +33797,7 @@ const PGScenery47=(()=>{
   }
   // Quarter turns keep every leaf face on the world grid, so its pixels stay square.
   function plant(m,data,x,y,z,k,turn,tone=1){
+    if(m.plants){m.plants.push({data,x,y,z,k,turn,tone});return}
     const C=[1,0,-1,0][turn&3],S=[0,1,0,-1][turn&3],o=m.data;
     for(let i=0;i<data.length;i+=8){
       const a=data[i]*k,b=data[i+1]*k;
@@ -33593,6 +33807,7 @@ const PGScenery47=(()=>{
   function trunk(m,birch,pine,r,h){
     const tier=PGQuality.tier,bark=birch?0xe6e2d3:pine?0x5f412c:0x6f4b2e,w=pine?7.6:birch?6.6:8.6;
     m.mark(-3,0,()=>{
+      m.grounded=true;
       m.box(0,0,h/2-2,w,w,h+4,bark);
       if(tier&&!birch)for(let i=0;i<4;i++){const a=i>>1?1:-1,s=i&1,q=w*.52;m.box(s?a*q:0,s?0:a*q,h*.32,s?1:w*.46,s?w*.46:1,h*.64,i%2?0x553822:0x7d5836)}
       // Square root buttresses.
@@ -33601,6 +33816,7 @@ const PGScenery47=(()=>{
         m.box(s?a*q:(r-.5)*3,s?(r-.5)*3:a*q,1.4,s?len+1.6:3.6,s?3.6:len+1.6,5.2+((i*5+r*9)%3),bark);
         if(tier)m.box(s?a*(q+len*.7):(r-.5)*3,s?(r-.5)*3:a*(q+len*.7),-.2,s?3.6:2.9,s?2.9:3.6,2.4,bark);
       }
+      m.grounded=false;
       if(!pine&&tier)for(let i=0;i<2;i++){const a=i?1:-1;m.box(a*7.5,0,h*.86,9,3.2,3.2,bark);m.box(0,a*7,h*.94,3,9,3,bark)}
     });
     if(birch)for(let i=0;i<(tier?15:6);i++){
@@ -33668,119 +33884,140 @@ const PGScenery47=(()=>{
 })();
 const PGWorld = (()=>{
   const H=PGSpace.height;
+  let relief=null;
   function groundMesh(c){
-    const {side,stride,step,grid}=PGSpace, a=grid(c), m=new PGMesh();
-    const pt=(i,j)=>[c.x+i*step,c.y+j*step,a[j*stride+i],i/side,j/side];
+    const {side,stride,step,grid}=PGSpace,a=grid(c),o=relief||(relief=new Float32Array(side*side*48));let q=0;
+    const put=(i,j,l)=>{o[q]=c.x+i*step;o[q+1]=c.y+j*step;o[q+2]=a[j*stride+i];o[q+3]=o[q+4]=o[q+5]=l;o[q+6]=i/side;o[q+7]=j/side;q+=8};
     for(let j=0;j<side;j++)for(let i=0;i<side;i++){
-      const A=pt(i,j),B=pt(i+1,j),C=pt(i,j+1),D=pt(i+1,j+1);
-      const light=1+(B[2]-C[2])*.021;
-      m.tri(A,B,C,0xffffff,light);m.tri(B,D,C,0xffffff,light);
+      const l=1+(a[j*stride+i+1]-a[(j+1)*stride+i])*.021;
+      put(i,j,l);put(i+1,j,l);put(i,j+1,l);put(i+1,j,l);put(i+1,j+1,l);put(i,j+1,l);
     }
-    return m.data;
+    return o;
   }
   // One texel is one world unit: about sixteen to a block. The painted 2D ground gives the layout and hue,
   // every pixel is then rebuilt from a small set of shades. Alpha below .6 marks water and carries its depth.
-  let scratch=null;
-  function shadeMap(c){
-    const S=CS;
-    if(!scratch){scratch=document.createElement('canvas');scratch.width=scratch.height=S}
-    const b=scratch.getContext('2d') /* 4.9.9: willReadFrequently made every readback ~1 s on Chrome (software canvas) */;
-    b.setTransform(1,0,0,1,0,0);b.imageSmoothingEnabled=true;b.drawImage(c.ground,0,0,S,S);
-    b.translate(-c.x,-c.y);
-    // Contact darkening only. Real shadows come from the light.
-    const low=PGQuality.tier===0;
-    b.fillStyle=low?'rgba(16,24,22,.30)':'rgba(16,24,22,.26)';
-    for(const t of c.trees){
-      if(low)b.fillRect(t.x-12,t.y-24,42,28);
-      b.fillRect(t.x-9,t.y-8,18,16);b.fillRect(t.x-7,t.y-10,14,20);
+  // 4.10.0: the tile itself is shaded on the GPU; the CPU only looks up the few thousand texels where something grows.
+  // pix is the painted ground and marks the road paint of the chunk being baked, both plain memory.
+  let pix=null,marks=null;
+  const LOOK=[0,0,0];
+  const rnd=(x,y,s)=>{let h=Math.imul(x,374761393)+Math.imul(y,668265263)+Math.imul(s,1442695041);h=Math.imul(h^h>>>13,1274126177);return ((h^h>>>16)>>>0)/4294967296};
+  // Material under a texel: 1 grass, 2 soil and paths, 3 stone and asphalt, 9 water. Its colour is left in LOOK.
+  function look(c,x,y){
+    const S=CS,wx=(c.x|0)+x,wy=(c.y|0)+y,n1=rnd(wx,wy,1),n2=rnd(wx>>1,wy>>1,2),n4=rnd(wx>>2,wy>>2,3),F=c.WF,N=CG+1;
+    let v=-1;
+    if(c.hasWater&&F){const i=x>>2,j=y>>2,u=(x&3)/4+.125,w=(y&3)/4+.125,p=j*N+i;v=(F[p]*(1-u)+F[p+1]*u)*(1-w)+(F[p+N]*(1-u)+F[p+N+1]*u)*w}
+    if(v>0&&c.solid[(y>>2)*CG+(x>>2)]===2)return 9;
+    const jx=Math.min(S-1,Math.max(0,x+((n2-.5)*4.4|0))),jy=Math.min(S-1,Math.max(0,y+((n4-.5)*4.4|0))),q=(jy*S+jx)*4;
+    const r=pix[q],g=pix[q+1],l=pix[q+2],L=r*.3+g*.59+l*.11,hi=Math.max(r,g,l),lo=Math.min(r,g,l),t=n1*.5+n2*.3+n4*.2;
+    if(marks){
+      const o=(y*S+x)*4,wear=n4*.5+n2*.35+n1*.15;
+      if(marks[o+3]>120&&hi-lo<34&&(marks[o]>60||marks[o+1]>150&&wear<.60||marks[o+2]>150&&wear<.70))return 3;
     }
-    for(const o of c.objs){
-      if(o.b){const a=o.b;b.fillRect(a.x-4,a.y-4,a.w+8,a.h+8);continue}
-      if(!o.shadow||o.shadow<3||!low)continue;
-      const r=Math.min(o.shadow,35);b.fillRect(o.x-r*.7,o.y-r*.5,r*1.6,r*.8);
-    }
-    const src=b.getImageData(0,0,S,S),A=src.data,img=new ImageData(S,S),D=img.data,X=c.x|0,Y=c.y|0,N=CG+1,F=c.WF,wet=c.hasWater&&F;
-    const kind=c.pgKind=new Uint8Array(S*S),marks=roadMarks(c);
-    const rnd=(x,y,s)=>{let h=Math.imul(x,374761393)+Math.imul(y,668265263)+Math.imul(s,1442695041);h=Math.imul(h^h>>>13,1274126177);return ((h^h>>>16)>>>0)/4294967296};
-    for(let y=0;y<S;y++)for(let x=0;x<S;x++){
-      const wx=X+x,wy=Y+y,n1=rnd(wx,wy,1),n2=rnd(wx>>1,wy>>1,2),n4=rnd(wx>>2,wy>>2,3),o=(y*S+x)*4;
-      let v=-1;
-      if(wet){const i=x>>2,j=y>>2,u=(x&3)/4+.125,w=(y&3)/4+.125,p=j*N+i;v=(F[p]*(1-u)+F[p+1]*u)*(1-w)+(F[p+N]*(1-u)+F[p+N+1]*u)*w}
-      if(v>0&&c.solid[(y>>2)*CG+(x>>2)]===2){
-        D[o]=126;D[o+1]=112;D[o+2]=78;D[o+3]=150-110*Math.min(1,v/.09);kind[y*S+x]=9;continue;
-      }
-      // Ragged borders between materials: look the layout up a couple of pixels away.
-      const jx=Math.min(S-1,Math.max(0,x+((n2-.5)*4.4|0))),jy=Math.min(S-1,Math.max(0,y+((n4-.5)*4.4|0))),q=(jy*S+jx)*4;
-      let r=A[q],g=A[q+1],l=A[q+2];const L=r*.3+g*.59+l*.11,hi=Math.max(r,g,l),lo=Math.min(r,g,l);
-      const t=n1*.5+n2*.3+n4*.2;let k,m;
-      if(marks){
-        const q=(y*S+x)*4,R=marks[q],E=marks[q+1],B=marks[q+2],wear=n4*.5+n2*.35+n1*.15;
-        if(marks[q+3]>120&&hi-lo<34){
-          if(R>150&&wear<.74){k=[.80,.90,.98,1.06][t*4|0];D[o]=196*k;D[o+1]=172*k;D[o+2]=112*k;D[o+3]=255;kind[y*S+x]=3;continue}
-          if(E>150&&wear<.60){k=[.78,.88,.96,1.04][t*4|0];D[o]=158*k;D[o+1]=155*k;D[o+2]=145*k;D[o+3]=255;kind[y*S+x]=3;continue}
-          if(B>150&&wear<.70){k=[.62,.78,.92,1.05,1.2,1.38][n1*6|0];D[o]=112*k;D[o+1]=105*k;D[o+2]=92*k;D[o+3]=255;kind[y*S+x]=3;continue}
-          if(R>60&&R<150){r=61;g=61;l=62}
-        }
-      }
-      if(v>-.03&&v<=0&&hi-lo>9&&n4*.45+n2*.3+n1*.25<1.12+v/.022){ // shoreline sand, darker where it is wet
-        const w=v>-.0035?.70:v>-.007?.85:1,f=[.86,.93,1,1.05,1.11][t*5|0]*w;
-        r=214*f;g=190*f;l=132*f;m=2;
-      }else if(g>r*1.03&&g>l*1.12){ // grass
-        const level=Math.min(5,Math.max(0,(t-.5)*7.4+2.5|0)),dim=Math.min(1.28,Math.max(.5,(L+(n2-.5)*9)/77));
-        k=[.74,.85,.95,1.04,1.16,1.31][level];
-        const dry=Math.min(1,Math.max(0,(r/g-.72)*3.2));
-        r=((66+44*dry)*.70+r*1.08*.30)*k*dim;g=((117-6*dry)*.70+g*1.12*.30)*k*dim;l=((50+4*dry)*.70+l*1.16*.30)*k*dim;m=1;
-      }else if(hi-lo<20){ // asphalt, gravel, stone
-        k=[.82,.91,.97,1.02,1.08,1.17][t*6|0];if(n1>.972)k=1.42;else if(n1<.02)k=.66;
-        const q0=Math.round((L+(n2-.5)*5)/9)*9*1.2/L;const a=(r+g+l)/3*k*q0;r=(r*k*q0+a*2)/3*1.01;g=(g*k*q0+a*2)/3;l=(l*k*q0+a*2)/3*.975;m=3;
-      }else{ // soil, paths, needles, planks
-        k=[.76,.87,.95,1.03,1.12,1.24][t*6|0];if(n2>.975)k*=1.22;
-        const q0=Math.round((L+(n4-.5)*8)/10)*10*1.3/L;r*=k*q0*1.04;g*=k*q0;l*=k*q0*.9;m=2;
-      }
-      D[o]=r;D[o+1]=g;D[o+2]=l;D[o+3]=255;kind[y*S+x]=m;
-    }
-    return img;
+    if(v>-.03&&v<=0&&hi-lo>9&&n4*.45+n2*.3+n1*.25<1.12+v/.022)return 2;
+    if(!(g>r*1.03&&g>l*1.12))return hi-lo<20?3:2;
+    const k=[.74,.85,.95,1.04,1.16,1.31][Math.min(5,Math.max(0,(t-.5)*7.4+2.5|0))]*Math.min(1.28,Math.max(.5,(L+(n2-.5)*9)/77))/255,dry=Math.min(1,Math.max(0,(r/g-.72)*3.2));
+    LOOK[0]=Math.min(1,((66+44*dry)*.70+r*1.08*.30)*k);LOOK[1]=Math.min(1,((117-6*dry)*.70+g*1.12*.30)*k);LOOK[2]=Math.min(1,((50+4*dry)*.70+l*1.16*.30)*k);
+    return 1;
   }
   // Road markings on their own layer: red - centre dashes, green - edge lines, blue - gravel shoulders.
-  let paint=null;
-  function roadMarks(c){
-    if(typeof roadLines!=='function')return null;
-    const lines=roadLines(c);if(!lines.length)return null;
-    if(!paint){paint=document.createElement('canvas');paint.width=paint.height=CS}
-    const b=paint.getContext('2d',{willReadFrequently:true});
-    b.setTransform(1,0,0,1,0,0);b.clearRect(0,0,CS,CS);b.translate(-c.x,-c.y);b.lineJoin='round';
+  function roadMarks(c,b){
+    const lines=roadLines(c);
+    b.translate(-c.x,-c.y);b.lineJoin='round';
     const path=(l,o)=>{b.beginPath();for(let i=0;i<l.length;i++){const p=l[Math.max(0,i-1)],q=l[Math.min(l.length-1,i+1)],n=Math.hypot(q[0]-p[0],q[1]-p[1])||1,x=l[i][0]-(q[1]-p[1])/n*o,y=l[i][1]+(q[0]-p[0])/n*o;i?b.lineTo(x,y):b.moveTo(x,y)}};
     const line=(w,col,o=0)=>{b.lineWidth=w;b.strokeStyle=col;for(const l of lines){path(l,o);b.stroke()}};
     line(ROAD_HW*2+11,'rgb(0,0,255)');line(ROAD_HW*2-3,'rgb(0,0,0)');
     for(const s of [-1,1])line(1.7,'rgb(0,255,0)',s*(ROAD_HW-6));
     line(6,'rgb(100,0,0)');
-    // Crossings stay clean: every road wipes the edge lines of the others.
     if(lines.length>1)line(ROAD_HW*2-16,'rgb(0,0,0)');
     line(6,'rgb(100,0,0)');
     b.setLineDash([17,15]);b.lineWidth=2.7;b.strokeStyle='rgb(255,0,0)';
     for(const l of lines){const h=Math.abs(l[1][0]-l[0][0])>Math.abs(l[1][1]-l[0][1]);b.lineDashOffset=((l[0][h?0:1]%32)+32)%32;path(l,0);b.stroke()}
     b.setLineDash([]);
-    return b.getImageData(0,0,CS,CS).data;
   }
   // Static geometry sorted into 128-unit cells. Each cell can be culled, ordered and thinned on its own.
-  function pack(data,c,thin){
-    const K=128,N=6,F=data.length/24|0,ids=new Uint8Array(F),count=new Uint32Array(N*N*2);
-    const cell=v=>Math.max(0,Math.min(N-1,Math.floor(v/K)+1));
-    for(let i=0;i<F;i++){
-      const o=i*24,id=cell((data[o]+data[o+8]+data[o+16])/3-c.x)+cell((data[o+1]+data[o+9]+data[o+17])/3-c.y)*N+(data[o+6]===-1?N*N:0);
-      ids[i]=id;count[id]++;
+  // 4.10.0: everything goes through one reused staging array and reaches the GPU in pieces, so neither the copy nor the upload stalls a frame.
+  const K=128,NC=6,STAGE=new Float32Array(8*12288);
+  let order=new Uint32Array(1<<16),faceCell=new Uint8Array(1<<16);
+  const cellAt=(c,x,y)=>Math.max(0,Math.min(NC-1,Math.floor((x-c.x)/K)+1))+Math.max(0,Math.min(NC-1,Math.floor((y-c.y)/K)+1))*NC;
+  // A GPU buffer of a known size, filled bit by bit.
+  function writer(gl,vertices,made){
+    const id=gl.createBuffer(),w={id,n:vertices,cells:[],fill:0,sent:0,
+      room(k){if(w.fill+k>STAGE.length)w.flush();return w.fill},
+      flush(){if(!w.fill)return;gl.bindBuffer(gl.ARRAY_BUFFER,id);gl.bufferSubData(gl.ARRAY_BUFFER,w.sent*4,STAGE.subarray(0,w.fill));w.sent+=w.fill;w.fill=0},
+      at(){return (w.sent+w.fill)/8}};
+    made.push(id);gl.bindBuffer(gl.ARRAY_BUFFER,id);gl.bufferData(gl.ARRAY_BUFFER,Math.max(32,vertices*32),gl.STATIC_DRAW);return w;
+  }
+  const newCell=(s,leaf)=>({s,n:0,keep:0,leaf,x0:1e9,y0:1e9,x1:-1e9,y1:-1e9});
+  const spread=(b,x,y,r)=>{if(x-r<b.x0)b.x0=x-r;if(x+r>b.x1)b.x1=x+r;if(y-r<b.y0)b.y0=y-r;if(y+r>b.y1)b.y1=y+r};
+  const closeCell=b=>{b.x=(b.x0+b.x1)/2;b.y=(b.y0+b.y1)/2;b.r=Math.hypot(b.x1-b.x0,b.y1-b.y0)/2+3};
+  // Order the triangles of a mesh by cell: returns the start of each cell in the shared order list.
+  function* sortFaces(data,c){
+    const F=data.length/24|0,start=new Uint32Array(NC*NC+1);
+    if(order.length<F){order=new Uint32Array(F*1.5|0);faceCell=new Uint8Array(F*1.5|0)}
+    for(let i=0;i<F;i++){if((i&1023)===0&&PGStream.due())yield;const o=i*24,k=cellAt(c,(data[o]+data[o+8]+data[o+16])/3,(data[o+1]+data[o+9]+data[o+17])/3);faceCell[i]=k;start[k+1]++}
+    for(let i=0;i<NC*NC;i++)start[i+1]+=start[i];
+    const at=start.slice();for(let i=0;i<F;i++)order[at[faceCell[i]]++]=i;
+    return start;
+  }
+  function* putFaces(w,b,data,from,to){
+    for(let i=from;i<to;i++){
+      if((i&255)===0&&PGStream.due())yield;
+      const q=w.room(24),o=order[i]*24;
+      for(let j=0;j<24;j++)STAGE[q+j]=data[o+j];
+      for(let j=0;j<24;j+=8)spread(b,data[o+j],data[o+j+1],0);
+      w.fill+=24;
     }
-    const at=new Uint32Array(count.length),cells=[],out=new Float32Array(F*24);let sum=0;
-    const box=[];
-    for(let i=0;i<count.length;i++){at[i]=sum;if(count[i])cells.push(box[i]={s:sum*3,n:count[i]*3,keep:0,leaf:i>=N*N,x0:1e9,y0:1e9,x1:-1e9,y1:-1e9});sum+=count[i]}
-    for(let i=0;i<F;i++){
-      const o=i*24,q=at[ids[i]]++*24,b=box[ids[i]];
-      for(let j=0;j<24;j++)out[q+j]=data[o+j];
-      for(let j=0;j<24;j+=8){const x=data[o+j],y=data[o+j+1];if(x<b.x0)b.x0=x;if(x>b.x1)b.x1=x;if(y<b.y0)b.y0=y;if(y>b.y1)b.y1=y}
-      if(o<thin)b.keep+=3;
+  }
+  function* packSolid(data,c,gl,made){
+    const start=yield* sortFaces(data,c),w=writer(gl,data.length/8,made);
+    for(let k=0;k<NC*NC;k++)if(start[k+1]>start[k]){
+      const b=newCell(w.at(),false);yield* putFaces(w,b,data,start[k],start[k+1]);b.n=w.at()-b.s;closeCell(b);w.cells.push(b);
     }
-    for(const b of cells){b.x=(b.x0+b.x1)/2;b.y=(b.y0+b.y1)/2;b.r=Math.hypot(b.x1-b.x0,b.y1-b.y0)/2+3}
-    return {data:out,cells};
+    w.flush();return w;
+  }
+  // Crowns and bushes: closed shells copied from their templates straight into the staging array.
+  function* packLeaves(plants,c,gl,made){
+    let n=0;const bins=Array.from({length:NC*NC},()=>[]);
+    for(const p of plants){n+=p.data.length/8;bins[cellAt(c,p.x,p.y)].push(p)}
+    const w=writer(gl,n,made);
+    for(const list of bins)if(list.length){
+      const b=newCell(w.at(),true);
+      for(const {data,x,y,z,k,turn,tone} of list){
+        if(PGStream.due())yield;
+        if(!data.span){let r=0;for(let i=0;i<data.length;i+=8)r=Math.max(r,Math.abs(data[i]),Math.abs(data[i+1]));data.span=r}
+        spread(b,x,y,data.span*k);
+        const C=[1,0,-1,0][turn&3],S=[0,1,0,-1][turn&3];
+        for(let i=0;i<data.length;){
+          let q=w.room(48);const end=Math.min(data.length,i+((STAGE.length-q)/48|0)*48);
+          for(;i<end;i+=8,q+=8){
+            const a=data[i]*k,e=data[i+1]*k;
+            STAGE[q]=x+a*C-e*S;STAGE[q+1]=y+a*S+e*C;STAGE[q+2]=z+data[i+2]*k;
+            STAGE[q+3]=data[i+3]*tone;STAGE[q+4]=data[i+4]*tone;STAGE[q+5]=data[i+5]*tone;STAGE[q+6]=data[i+6];STAGE[q+7]=data[i+7];
+          }
+          w.fill=q;
+        }
+      }
+      b.n=w.at()-b.s;closeCell(b);w.cells.push(b);
+    }
+    w.flush();return w;
+  }
+  // Lawns. The first part of a cell (flowers, ferns, tall tufts) always stands; the rest carries its rank in the fraction of the
+  // material code, so the shader can grow every tuft out of the ground at its own distance (see PGGraphics).
+  const TUFT=[.25,.42,.2],RANK0=-2.45,TB=8; // numbers per tuft: x y seed r g b height keep
+  function* packDetail(data,tufts,c,gl,made){
+    const start=yield* sortFaces(data,c),bins=Array.from({length:NC*NC},()=>[[],[]]),blades=[3,4,6][PGQuality.tier];
+    for(let i=0;i<tufts.length;i+=TB)bins[cellAt(c,tufts[i],tufts[i+1])][tufts[i+7]?0:1].push(i);
+    const w=writer(gl,data.length/8+tufts.length/TB*blades*6,made);
+    for(let k=0;k<NC*NC;k++){
+      const [tall,lawn]=bins[k];if(start[k+1]===start[k]&&!tall.length&&!lawn.length)continue;
+      const b=newCell(w.at(),false);
+      yield* putFaces(w,b,data,start[k],start[k+1]);
+      for(const i of tall)grass(w,c,b,tufts,i,blades,RANK0);
+      b.keep=w.at()-b.s;
+      for(let j=0;j<lawn.length;j++){if((j&15)===0&&PGStream.due())yield;grass(w,c,b,tufts,lawn[j],blades,RANK0+.9*(j+.5)/lawn.length)}
+      b.n=w.at()-b.s;closeCell(b);w.cells.push(b);
+    }
+    w.flush();return w;
   }
   function house(m,b,coll){
     const v=BVAR[b.vi],w=b.w,d=b.h,z=H(b.x+b.door,b.y+d),fh=35;
@@ -33837,29 +34074,31 @@ const PGWorld = (()=>{
     if(pine)coll(x-15*k,y-15*k,30*k,30*k,z+19*k,z+84*k);
     else coll(x-22*k,y-22*k,44*k,44*k,z+32*k,z+80*k);
   }
-  // Ground colour under a point, so blades grow out of the pixels they stand on.
-  function turf(map,c,x,y){
-    const i=clamp(x-c.x|0,0,CS-1),j=clamp(y-c.y|0,0,CS-1),o=(j*CS+i)*4;
-    if(c.pgKind[j*CS+i]!==1)return null;
-    if(!map||!map.data)return [.30,.48,.22];
-    return [map.data[o]/255,map.data[o+1]/255,map.data[o+2]/255];
-  }
+  // Ground colour under a point, so blades grow out of the pixels they stand on. Null where no grass grows.
+  function turf(c,x,y){return look(c,clamp(x-c.x|0,0,CS-1),clamp(y-c.y|0,0,CS-1))===1?LOOK:null}
+  const solidIn=(c,x,y)=>c.solid[((y-c.y)/CELL|0)*CG+((x-c.x)/CELL|0)]!==0;
   // A tuft of flat square-cut blades: dark at the root, sunlit at the tip.
-  function grass(m,x,y,r,base,high=1){
-    const z=H(x,y)-.25,o=m.data,n=[3,4,6][PGQuality.tier],C=base||[.33,.52,.19],warm=hsh(x,y,51);
+  function grass(w,c,cell,T,t,n,code){
+    const x=T[t],y=T[t+1],r=T[t+2],c0=T[t+3],c1=T[t+4],c2=T[t+5],high=T[t+6],z=PGSpace.within(c,x,y)-.25,warm=hsh(x,y,51);
+    let q=w.room(n*48);const o=STAGE;spread(cell,x,y,4);
     for(let i=0;i<n;i++){
-      const a=i*2.4+r*6.3,R=.5+(i%3)*.95,X=x+Math.cos(a)*R,Y=y+Math.sin(a)*R,b=a+1.1+r*3,h=(2.4+((i*37+r*91)%5)*.72)*high,w=.36+.12*(i%2);
-      const u=Math.cos(b)*w,v=Math.sin(b)*w,l=.5+h*.17,dx=Math.cos(a)*l,dy=Math.sin(a)*l,f=.84+.08*(i%4);
-      const lo=[C[0]*.72,C[1]*.74,C[2]*.7],hi=[Math.min(1,C[0]*1.2*f+.035+.09*warm),Math.min(1,C[1]*1.2*f+.055),C[2]*1.12*f+.045];
-      const P=(p,s,k,c)=>o.push(X+u*s+dx*k,Y+v*s+dy*k,z+h*k,c[0],c[1],c[2],-2,Math.max(.01,h*k));
-      P(0,-1,0,lo);P(0,1,0,lo);P(0,.8,1,hi);P(0,-1,0,lo);P(0,.8,1,hi);P(0,-.8,1,hi);
+      const a=i*2.4+r*6.3,R=.5+(i%3)*.95,ca=Math.cos(a),sa=Math.sin(a),X=x+ca*R,Y=y+sa*R,b=a+1.1+r*3,h=(2.4+((i*37+r*91)%5)*.72)*high,W=.36+.12*(i%2);
+      const u=Math.cos(b)*W,v=Math.sin(b)*W,l=.5+h*.17,dx=ca*l,dy=sa*l,f=.84+.08*(i%4);
+      const hr=Math.min(1,c0*1.04*f+.03+.08*warm),hg=Math.min(1,c1*1.26*f+.06),hb=c2*1.12*f+.045;
+      for(let p=0;p<6;p++){ // root-, root+, tip+, root-, tip+, tip-
+        const top=p===2||p>3,s=p===0||p===3?-1:p===1?1:p===5?-.8:.8;
+        o[q]=X+u*s+(top?dx:0);o[q+1]=Y+v*s+(top?dy:0);o[q+2]=top?z+h:z;
+        if(top){o[q+3]=hr;o[q+4]=hg;o[q+5]=hb;o[q+7]=h}else{o[q+3]=c0*.66;o[q+4]=c1*.77;o[q+5]=c2*.7;o[q+7]=.01}
+        o[q+6]=code;q+=8;
+      }
     }
+    w.fill=q;
   }
   const PETAL=[[0xe5322d,0x2a1512],[0xffd326,0xf0a015],[0xf8f6ee,0xf5c02c],[0x5a7bf0,0xdfe6ff],[0xe88bd0,0xfff0b8],[0xf58a2c,0x5a2a12]];
   // Small block flowers: stem, two leaves, a cross of petals and a heart.
   function flower(m,x,y,r,kind){
     const z=H(x,y)-.2,h=4.1+r*2.6,[c,heart]=PETAL[kind],s=1.2+r*.36;
-    m.mark(-2,(a,b,q)=>Math.max(.01,q-z),()=>{
+    m.mark(-2.45,(a,b,q)=>Math.max(.01,q-z),()=>{
       m.pose(x,y,z,(r*8|0)*.785);
       m.box(0,0,h/2,.42,.42,h,0x4c8a2c);
       if(PGQuality.tier)m.box(.62,0,h*.36,1.2,.5,.3,0x62a236);
@@ -33869,7 +34108,7 @@ const PGWorld = (()=>{
   }
   function fern(m,x,y,r){
     const z=H(x,y)-.2;
-    m.mark(-2,(a,b,q)=>Math.max(.01,q-z),()=>{
+    m.mark(-2.45,(a,b,q)=>Math.max(.01,q-z),()=>{
       for(let i=0;i<(PGQuality.tier===2?6:4);i++){
         m.pose(x,y,z,i*TAU/6+r*6);const c=i%2?0x4d8a30:0x3f752b;
         for(let j=0;j<3;j++){const w=[1.5,2.2,1.1][j],y0=.4+j*2,z0=[.4,2.7,3.7][j],z1=[2.7,3.7,3.1][j];m.quad(m.pt(-w/2,y0,z0),m.pt(w/2,y0,z0),m.pt(w/2,y0+2,z1),m.pt(-w/2,y0+2,z1),c,.85+j*.16)}
@@ -34016,7 +34255,7 @@ const PGWorld = (()=>{
   // Beside a path, a road or a house wall, where flowers gather.
   function border(c,x,y){
     for(const b of c.blds)if(x>b.x-26&&x<b.x+b.w+26&&y>b.y-26&&y<b.y+b.h+26)return true;
-    const i=x-c.x|0,j=y-c.y|0,k=(a,b)=>c.pgKind[clamp(j+b,0,CS-1)*CS+clamp(i+a,0,CS-1)];
+    const i=x-c.x|0,j=y-c.y|0,k=(a,b)=>look(c,clamp(i+a,0,CS-1),clamp(j+b,0,CS-1));
     return k(9,0)===2||k(-9,0)===2||k(0,9)===2||k(0,-9)===2;
   }
   function clearGrass(c,x,y){
@@ -34026,7 +34265,7 @@ const PGWorld = (()=>{
     return true;
   }
   // 4.9.9: shade the ground on the GPU. getImageData readbacks stalled chunk baking for hundreds of ms.
-  let shadeProg=null,shadeFB=null,shadeBuf=null,shadeGround=null,shadeMarks=null,shadeField=null,shadeSolid=null,shadeOut=null;
+  let shadeProg=null,shadeFB=null,shadeBuf=null,shadeGround=null,shadeMarks=null,shadeField=null,shadeSolid=null,shadeGL=null;
   function shadeCompile(gl,type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(s));return s}
   function shadeSetup(gl){
     if(shadeProg)return;
@@ -34098,111 +34337,91 @@ void main(){
     shadeBuf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,shadeBuf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
     const tex=(w,h,data,nearest)=>{const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,nearest?gl.NEAREST:gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,nearest?gl.NEAREST:gl.LINEAR);if(data)gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,data);else gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);return t};
     shadeGround=tex(512,512,null,false);shadeMarks=tex(512,512,null,false);shadeField=tex(129,129,null,true);shadeSolid=tex(128,128,null,true);
-    shadeOut=tex(512,512,null,false);
     shadeFB=gl.createFramebuffer();
   }
-  function roadMarksCanvas(c){
-    if(typeof roadLines!=='function')return null;
-    const lines=roadLines(c);if(!lines.length)return null;
-    if(!paint){paint=document.createElement('canvas');paint.width=paint.height=CS}
-    const b=paint.getContext('2d');
-    b.setTransform(1,0,0,1,0,0);b.clearRect(0,0,CS,CS);b.translate(-c.x,-c.y);b.lineJoin='round';
-    const path=(l,o)=>{b.beginPath();for(let i=0;i<l.length;i++){const p=l[Math.max(0,i-1)],q=l[Math.min(l.length-1,i+1)],n=Math.hypot(q[0]-p[0],q[1]-p[1])||1,x=l[i][0]-(q[1]-p[1])/n*o,y=l[i][1]+(q[0]-p[0])/n*o;i?b.lineTo(x,y):b.moveTo(x,y)}};
-    const line=(w,col,o=0)=>{b.lineWidth=w;b.strokeStyle=col;for(const l of lines){path(l,o);b.stroke()}};
-    line(ROAD_HW*2+11,'rgb(0,0,255)');line(ROAD_HW*2-3,'rgb(0,0,0)');
-    for(const s of [-1,1])line(1.7,'rgb(0,255,0)',s*(ROAD_HW-6));
-    line(6,'rgb(100,0,0)');
-    if(lines.length>1)line(ROAD_HW*2-16,'rgb(0,0,0)');
-    line(6,'rgb(100,0,0)');
-    b.setLineDash([17,15]);b.lineWidth=2.7;b.strokeStyle='rgb(255,0,0)';
-    for(const l of lines){const h=Math.abs(l[1][0]-l[0][0])>Math.abs(l[1][1]-l[0][1]);b.lineDashOffset=((l[0][h?0:1]%32)+32)%32;path(l,0);b.stroke()}
-    b.setLineDash([]);
-    return paint;
-  }
-  function shadeOnGPU(c,gpu){
+  const UNI={},FIELD=new Uint8Array((CG+1)*(CG+1)*4),SOLID=new Uint8Array(CG*CG*4);
+  // Shade one tile on the GPU, in short steps: contact shadows, road paint, uploads, the shading pass itself.
+  // Everything is uploaded from plain memory, so no step ever waits for a canvas to be rasterised.
+  function* shadeSteps(c,gpu,job){
     const gl=gpu.gl,S=CS;
-    try{shadeSetup(gl)}catch(err){console.warn('shade gpu',err);const map=shadeMap(c);kindFromMap(c,map);return gpu.texture(map,true,true)}
-    if(!scratch){scratch=document.createElement('canvas');scratch.width=scratch.height=S}
-    const b=scratch.getContext('2d');
-    b.setTransform(1,0,0,1,0,0);b.imageSmoothingEnabled=true;b.drawImage(c.ground,0,0,S,S);
-    b.translate(-c.x,-c.y);
-    const low=PGQuality.tier===0;
-    b.fillStyle=low?'rgba(16,24,22,.30)':'rgba(16,24,22,.26)';
+    if(shadeProg&&shadeGL!==gl)shadeProg=null;
+    shadeSetup(gl);shadeGL=gl;
+    // The painted ground plus contact shadows under trees, houses and props, all in plain memory.
+    if(!pix)pix=new Uint8ClampedArray(S*S*4);
+    if(!c.px){
+      const k=document.createElement('canvas');k.width=k.height=S;const b=k.getContext('2d',{willReadFrequently:true});b.drawImage(c.ground,0,0,S,S);
+      PGPainter.ground(c);c.px=b.getImageData(0,0,S,S).data;
+      if(roadLines(c).length){b.clearRect(0,0,S,S);roadMarks(c,b);c.mk=b.getImageData(0,0,S,S).data}
+    }
+    pix.set(c.px);marks=c.mk;if(PGStream.due())yield;
+    const low=PGQuality.tier===0,A=low?.30:.26;
+    const dark=(x,y,w,h)=>{
+      const x0=Math.max(0,Math.round(x-c.x)),x1=Math.min(S,Math.round(x-c.x+w)),y0=Math.max(0,Math.round(y-c.y)),y1=Math.min(S,Math.round(y-c.y+h));
+      for(let j=y0;j<y1;j++)for(let i=(j*S+x0)*4,e=(j*S+x1)*4;i<e;i+=4){pix[i]+=(16-pix[i])*A;pix[i+1]+=(24-pix[i+1])*A;pix[i+2]+=(22-pix[i+2])*A}
+    };
     for(const t of c.trees){
-      if(low)b.fillRect(t.x-12,t.y-24,42,28);
-      b.fillRect(t.x-9,t.y-8,18,16);b.fillRect(t.x-7,t.y-10,14,20);
+      if(low)dark(t.x-12,t.y-24,42,28);
+      dark(t.x-9,t.y-8,18,16);dark(t.x-7,t.y-10,14,20);
     }
     for(const o of c.objs){
-      if(o.b){const a=o.b;b.fillRect(a.x-4,a.y-4,a.w+8,a.h+8);continue}
+      if(o.b){const a=o.b;dark(a.x-4,a.y-4,a.w+8,a.h+8);continue}
       if(!o.shadow||o.shadow<3||!low)continue;
-      const r=Math.min(o.shadow,35);b.fillRect(o.x-r*.7,o.y-r*.5,r*1.6,r*.8);
+      const r=Math.min(o.shadow,35);dark(o.x-r*.7,o.y-r*.5,r*1.6,r*.8);
     }
-    const marks=roadMarksCanvas(c);
-    const wet=c.hasWater&&c.WF;
-    const F=c.WF,N=CG+1;
-    const fd=new Uint8Array(N*N*4);
-    if(wet)for(let i=0;i<N*N;i++){fd[i*4]=Math.round(clamp(F[i]*4+.5,0,1)*255);fd[i*4+3]=255}
-    const sd=new Uint8Array(CG*CG*4);
-    for(let i=0;i<CG*CG;i++){sd[i*4]=c.solid[i];sd[i*4+3]=255}
-    const prevProg=gl.getParameter(gl.CURRENT_PROGRAM),prevFB=gl.getParameter(gl.FRAMEBUFFER_BINDING);
-    gl.bindTexture(gl.TEXTURE_2D,shadeGround);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,scratch);
-    if(marks){gl.bindTexture(gl.TEXTURE_2D,shadeMarks);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,marks)}
-    gl.bindTexture(gl.TEXTURE_2D,shadeField);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,N,N,0,gl.RGBA,gl.UNSIGNED_BYTE,fd);
-    gl.bindTexture(gl.TEXTURE_2D,shadeSolid);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,CG,CG,0,gl.RGBA,gl.UNSIGNED_BYTE,sd);
+    if(PGStream.due())yield;
+    const wet=c.hasWater&&c.WF,F=c.WF,N=CG+1;
+    if(wet)for(let i=0;i<N*N;i++){FIELD[i*4]=Math.round(clamp(F[i]*4+.5,0,1)*255);FIELD[i*4+3]=255}
+    for(let i=0;i<CG*CG;i++){SOLID[i*4]=c.solid[i];SOLID[i*4+3]=255}
+    const send=(t,w,data)=>{gl.bindTexture(gl.TEXTURE_2D,t);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,w,0,gl.RGBA,gl.UNSIGNED_BYTE,data)};
+    const bytes=a=>new Uint8Array(a.buffer,a.byteOffset,a.length);
+    send(shadeGround,S,bytes(pix));if(PGStream.due())yield;
+    if(marks){send(shadeMarks,S,bytes(marks));if(PGStream.due())yield}
+    send(shadeField,N,FIELD);send(shadeSolid,CG,SOLID);
+    const out=job.tex=gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D,out);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,S,S,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+    if(PGStream.due())yield;
+    // No yield from here on: the pass borrows the state of the world renderer and puts it back.
+    const prevProg=gl.getParameter(gl.CURRENT_PROGRAM);
     gl.bindFramebuffer(gl.FRAMEBUFFER,shadeFB);
-    const out=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,out);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,S,S,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
     gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,out,0);
     gl.viewport(0,0,S,S);
     gl.disable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.disable(gl.CULL_FACE);
     gl.useProgram(shadeProg);
-    gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,shadeGround);gl.uniform1i(gl.getUniformLocation(shadeProg,'ground'),0);
-    gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,shadeMarks);gl.uniform1i(gl.getUniformLocation(shadeProg,'marks'),1);
-    gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,shadeField);gl.uniform1i(gl.getUniformLocation(shadeProg,'field'),2);
-    gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,shadeSolid);gl.uniform1i(gl.getUniformLocation(shadeProg,'solid'),3);
-    gl.uniform2f(gl.getUniformLocation(shadeProg,'origin'),c.x,c.y);
-    gl.uniform1f(gl.getUniformLocation(shadeProg,'wet'),wet?1:0);
-    gl.uniform1f(gl.getUniformLocation(shadeProg,'hasMarks'),marks?1:0);
+    if(UNI.of!==shadeProg){UNI.of=shadeProg;for(const n of ['ground','marks','field','solid','origin','wet','hasMarks'])UNI[n]=gl.getUniformLocation(shadeProg,n);UNI.p=gl.getAttribLocation(shadeProg,'p')}
+    [[shadeGround,'ground'],[shadeMarks,'marks'],[shadeField,'field'],[shadeSolid,'solid']].forEach(([t,n],i)=>{gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,t);gl.uniform1i(UNI[n],i)});
+    gl.uniform2f(UNI.origin,c.x,c.y);gl.uniform1f(UNI.wet,wet?1:0);gl.uniform1f(UNI.hasMarks,marks?1:0);
     gl.bindBuffer(gl.ARRAY_BUFFER,shadeBuf);
-    const loc=gl.getAttribLocation(shadeProg,'p');
-    for(let i=0;i<3;i++)gl.disableVertexAttribArray(i);gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
+    for(let i=0;i<3;i++)gl.disableVertexAttribArray(i);gl.enableVertexAttribArray(UNI.p);gl.vertexAttribPointer(UNI.p,2,gl.FLOAT,false,0,0);
     gl.drawArrays(gl.TRIANGLES,0,3);
-    gl.bindTexture(gl.TEXTURE_2D,out);
-    gl.generateMipmap(gl.TEXTURE_2D);
-    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
-    gl.bindFramebuffer(gl.FRAMEBUFFER,prevFB);
-    gl.viewport(0,0,gl.drawingBufferWidth,gl.drawingBufferHeight);
-    gl.enable(gl.DEPTH_TEST);
-    gl.activeTexture(gl.TEXTURE0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+    gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,out);
+    gl.generateMipmap(gl.TEXTURE_2D);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+    gl.viewport(0,0,gl.drawingBufferWidth,gl.drawingBufferHeight);gl.enable(gl.DEPTH_TEST);
     if(prevProg)gl.useProgram(prevProg);
-    // restore vertex attrib layout used by the world renderer (3 attributes, stride 32)
     for(let i=0;i<3;i++)gl.enableVertexAttribArray(i);
-    kindApprox(c);
-    return out;
   }
-  function kindApprox(c){
-    const S=CS,kind=c.pgKind=new Uint8Array(S*S);
-    for(let y=0;y<S;y++)for(let x=0;x<S;x++){
-      const sol=c.solid[(y>>2)*CG+(x>>2)];
-      if(sol===2){kind[y*S+x]=9;continue}
-      const wx=c.x+x,wy=c.y+y;
-      kind[y*S+x]=roadDist(wx,wy)<ROAD_HW+7?3:1;
-    }
-  }
-  function kindFromMap(c,map){}
 
-  function bake(c,gpu){
-    const m=new PGMesh(), boxes=[],cards=[],detail=new PGMesh(),parts=[];
-    c.pgDirty=false;c.pgLamps=[];const map=shadeOnGPU(c,gpu);
-    const coll=(x,y,w,d,z,top)=>boxes.push([x,y,x+w,y+d,z,top]);
-    for(const t of c.trees){tree(m,t,coll);parts.push(PGDamage.object(t))}
-    for(const b of c.blds)if(b.factory)house(m,b,coll);else PGStructure.draw(m,b,null,coll,parts);
+  // One chunk becomes a renderable batch. Runs as a generator: see PGStream for the budget.
+  function* bakeSteps(c,gpu,job){
+    const m=new PGMesh(), boxes=[],cards=[],detail=new PGMesh(),parts=[],lamps=[],due=PGStream.due,gl=gpu.gl;
+    m.plants=[];c.pgDirty=false;
+    yield* PGSpace.gridSteps(c);if(due())yield;
+    yield* shadeSteps(c,gpu,job);if(due())yield;
+    const coll=(x,y,w,d,z,top)=>boxes.push([x,y,x+w,y+d,z,top]),tufts=[];
+    for(const t of c.trees){if(due())yield;tree(m,t,coll);parts.push(PGDamage.object(t))}
+    for(const b of c.blds){if(due())yield;if(b.factory)house(m,b,coll);else PGStructure.draw(m,b,null,coll,parts)}
     for(const o of c.objs){
+      if(due())yield;
       const part=PGDamage.object(o);if(part)parts.push(part);
       const {x,y,spr:s}=o,r=hsh(x,y,17);
       if(o.fq&&o.k==='bld'){factory(m,o);continue}
       if(!s||o.k==='bld'||s===ENV.firepit||o.fq&&o.sd&&o.cid||o.portal&&s===ENV.labPortal)continue;
       if(o.k==='tuft'){
-        if((PGQuality.tier===2||r<(PGQuality.tier?.72:.3))&&clearGrass(c,x,y))grass(detail,x,y,r,turf(map,c,x,y),1.35);
+        if((PGQuality.tier===2||r<(PGQuality.tier?.72:.3))&&clearGrass(c,x,y)&&x>=c.x&&y>=c.y&&x<c.x+CS&&y<c.y+CS){
+          const g=turf(c,x,y)||TUFT;tufts.push(x,y,r,g[0],g[1],g[2],1.35,1);
+        }
         continue;
       }
       if(o.mark||o.tomato||o.mush){cards.push(o);continue}
@@ -34274,56 +34493,70 @@ void main(){
         for(const k of [-1,1])B(k*14,-5,10,12,8,38,0x453b31);
         B(0,-6,33,38,11,11,0x4a443d);
       }else if(s===ENV.lantern){
-        B(0,0,13,1.5,1.5,28,0x44372c);m.mark(1,0,()=>B(0,0,27,4,4,6,0xffa648));c.pgLamps.push([x,y,z+27]);B(0,0,31,5,5,2,0x34322a);
+        B(0,0,13,1.5,1.5,28,0x44372c);m.mark(1,0,()=>B(0,0,27,4,4,6,0xffa648));lamps.push([x,y,z+27]);B(0,0,31,5,5,2,0x34322a);
         for(const i of [-1,1])for(const j of [-1,1])B(i*2,j*2,27,.5,.5,6.5,0x302a23);
         B(0,0,23.83,5,5,1,0x332d24);m.hull(0,0,32,3.5,3.5,2,0x614632,.35,4,.785);
       }else if(!scenery(m,o,s)&&!PGLandmarks.draw(m,o,s,r))cards.push(o);
     }
+    if(due())yield;
     PGLandmarks.wires(m,c);PGLandmarks.lilies(detail,c);
     const r=R.make((hsh(c.cx,c.cy,197)*1e9)|0);
     const tier=PGQuality.tier;
     // Wildflowers grow in drifts of one or two kinds; ferns and pebbles fill the forest floor.
     for(let i=0;i<[90,240,460][tier];i++){
+      if((i&7)===0&&due())yield;
       const x=c.x+r()*CS,y=c.y+r()*CS,seed=r(),q=vnoise(x/38,y/38,63)+(border(c,x,y)?.12:.015);
-      if(q<.45||seed>(q-.38)*2.2||!turf(map,c,x,y)||worldSolid(x,y)||!clearGrass(c,x,y))continue;
+      if(q<.45||seed>(q-.38)*2.2||!turf(c,x,y)||solidIn(c,x,y)||!clearGrass(c,x,y))continue;
       flower(detail,x,y,seed*2.2%1,(vnoise(x/120,y/120,64)*9+(seed*31%1)*1.5|0)%6);
     }
     // A few tight clumps where people walk: along paths, verges and house walls. Their own dice keep the rest of the chunk in place.
     const u=R.make((hsh(c.cx,c.cy,211)*1e9)|0);
     for(let i=0;i<[14,40,70][tier];i++){
+      if(due())yield;
       const X=c.x+u()*CS,Y=c.y+u()*CS,kind=u()*6|0,n=3+(u()*4|0),wild=u();
       if(!border(c,X,Y)&&wild>.12)continue;
       for(let j=0;j<n;j++){
         const x=X+(u()-.5)*17,y=Y+(u()-.5)*17,s=u();
-        if(x<c.x||y<c.y||x>=c.x+CS||y>=c.y+CS||!turf(map,c,x,y)||worldSolid(x,y)||!clearGrass(c,x,y))continue;
+        if(x<c.x||y<c.y||x>=c.x+CS||y>=c.y+CS||!turf(c,x,y)||solidIn(c,x,y)||!clearGrass(c,x,y))continue;
         flower(detail,x,y,s,s<.2?(kind+1)%6:kind);
       }
     }
     for(let i=0;i<[10,46,90][tier];i++){
-      const x=c.x+r()*CS,y=c.y+r()*CS,seed=r(),k=c.pgKind[(y-c.y|0)*CS+(x-c.x|0)];
-      if(k===9||worldSolid(x,y)||!clearGrass(c,x,y))continue;
+      if(due())yield;
+      const x=c.x+r()*CS,y=c.y+r()*CS,seed=r(),k=look(c,x-c.x|0,y-c.y|0);
+      if(k===9||solidIn(c,x,y)||!clearGrass(c,x,y))continue;
       if(seed<.5){if(k!==3&&(k===2||seed<.16))pebble(detail,x,y,seed*2)}
       else if(k===1&&biome(x,y).forest>.42)fern(detail,x,y,seed);
     }
-    const thin=detail.data.length;
     for(let i=0;i<PGQuality.current.grass;i++){
-      const x=c.x+r()*CS,y=c.y+r()*CS,seed=r(),base=turf(map,c,x,y);
-      if(!base||worldSolid(x,y)||!clearGrass(c,x,y))continue;
+      if((i&15)===0&&due())yield;
+      const x=c.x+r()*CS,y=c.y+r()*CS,seed=r(),base=turf(c,x,y);
+      if(!base||solidIn(c,x,y)||!clearGrass(c,x,y))continue;
       // Meadows breathe: lush islands, short lawns between them.
       const lush=vnoise(x/46,y/46,61);
       if(lush<.34&&seed>.45)continue;
-      grass(detail,x,y,seed,base,.62+lush*.95);
+      tufts.push(x,y,seed,base[0],base[1],base[2],.62+lush*.95,0);
     }
-    const S=pack(m.data,c,0),T=pack(detail.data,c,thin),solid=gpu.buffer(S.data),fine=gpu.buffer(T.data);
-    solid.cells=S.cells;fine.cells=T.cells;
-    return {c,boxes,cards,parts,terrain:gpu.buffer(groundMesh(c)),solid,
-      detail:fine,tex:(map&&map.data)?gpu.texture(map,true,true):map};
+    if(due())yield;
+    const solid=yield* packSolid(m.data,c,gl,job.made);if(due())yield;
+    const leaf=yield* packLeaves(m.plants,c,gl,job.made);if(due())yield;
+    const fine=yield* packDetail(detail.data,tufts,c,gl,job.made);if(due())yield;
+    const terrain=writer(gl,PGSpace.side*PGSpace.side*6,job.made);gl.bufferSubData(gl.ARRAY_BUFFER,0,groundMesh(c));
+    c.pgLamps=lamps;
+    return {c,boxes,cards,parts,terrain,solid,leaf,detail:fine,tex:job.tex};
   }
+  // One job at a time: the scratch memory above is shared.
+  let current=null;
+  function begin(c,gpu){if(current)drop(current);const job=current={c,gl:gpu.gl,made:[],tex:null,batch:null,dead:false};job.g=bakeSteps(c,gpu,job);return job}
+  function drop(job){if(job.batch||job.dead)return;job.dead=true;for(const b of job.made)job.gl.deleteBuffer(b);if(job.tex)job.gl.deleteTexture(job.tex);if(current===job)current=null}
+  function bakeStep(job,ms){let r;try{r=PGStream.slice(job.g,ms)}catch(e){drop(job);throw e}if(r.done){job.batch=r.value;current=null}return r.done}
+  // The whole job at once, for a chunk that has to be on screen in this very frame.
+  function bake(c,gpu){const job=begin(c,gpu);try{job.batch=PGStream.run(job.g)}catch(e){drop(job);throw e}current=null;return job.batch}
   function release(batch,gl){
-    for(const k of ['terrain','solid','detail'])gl.deleteBuffer(batch[k].id);
+    for(const k of ['terrain','solid','leaf','detail'])gl.deleteBuffer(batch[k].id);
     gl.deleteTexture(batch.tex);
   }
-  return {bake,release,wreck,scenery,container};
+  return {roadMarks,bake,begin,bakeStep,drop,release,wreck,scenery,container};
 })();
 </script>
 <script>
@@ -35129,6 +35362,11 @@ const PGCast = (()=>{
   const angle=e=>e.dir==='side'?(e.flip?-1:1)*Math.PI/2:e.dir==='down'?Math.PI:0;
   function facing(e){
     if(e===G.mount)return PG3D.heading();
+    // 04.10.0: a corpse keeps the heading it fell with and never turns toward the player.
+    if((e.dead||e.down)&&e!==G.player){
+      if(e._deadYaw410==null){const v=turns.get(e);e._deadYaw410=v?v.a:angle(e)}
+      return e._deadYaw410;
+    }
     const a=angle(e),v=turns.get(e);
     if(v&&v.frame===G.frame)return v.a;
     const moved=v&&Math.hypot(e.x-v.x,e.y-v.y)>.001;
@@ -35818,7 +36056,21 @@ const PGRooms=(()=>{
       if(solid(i-1,j))edge(x,y,x,y+CELL);
       if(solid(i+1,j))edge(x+CELL,y,x+CELL,y+CELL);
     }
-    m.box(S.w/2,S.h/2,52,S.w,S.h,2,0x372f33);
+    m.box(S.w/2,S.h/2,53,S.w,S.h,4,0x4a403c);
+    // 04.10.0: uneven voxel rock slabs and stalactites under the ceiling, only above walkable floor.
+    const rock=[0x5a504a,0x514842,0x625750,0x473e3a,0x5e554d];
+    for(let j=0;j<H;j+=3)for(let i=0;i<W;i+=3){
+      if(solid(i,j))continue;
+      const hsh=((i*73856093)^(j*19349663))>>>0, k=hsh%7;
+      const x=i*CELL+CELL*1.5,y=j*CELL+CELL*1.5;
+      const drop=1.2+(hsh%5)*.7;
+      m.box(x,y,51.2-drop/2,CELL*3-.4,CELL*3-.4,drop,rock[k%5]);
+      if(k===0||k===3){
+        const len=5+(hsh>>3)%9, w=2.2+(hsh>>5)%3*.8;
+        m.box(x+((hsh>>7)%5)-2,y+((hsh>>9)%5)-2,51.2-drop-len/2,w,w,len,rock[(k+2)%5]);
+        m.box(x+((hsh>>7)%5)-2,y+((hsh>>9)%5)-2,51.2-drop-len-1.1,w*.5,w*.5,2.4,rock[(k+1)%5]);
+      }
+    }
     const exit=S.exit;
   }
   function shell(m,S){
@@ -36017,6 +36269,15 @@ const PGStructure=(()=>{
             }
           }
         }
+      }else if(S){
+        // 04.10.0: indoors a broken perimeter wall keeps a damaged backing, so the hole never opens onto the sky void.
+        for(let j=0;j<10;j++){
+          const h=H/10,cz=h*(j+.5),c=PGScenery47.plank(b,j,S);
+          if(j===4||j===7){const u=L*.3;for(const k of [-1,1])B(k*(L/2-u/2),0,cz,u,2.5,h+.012,c)}
+          else B(0,0,cz,L+.03,2.5,h+.012,c);
+        }
+        for(let j=1;j<4;j++)B(-L*.3+j*L*.15,.2,H*(j===2?.52:.36),1.1,2.9,H*.42,0x3a281c,j===2?0:.5*j-.75);
+        B(-L/2+.5,0,H/2,1.3,3,H,trim);
       }else{
         for(const k of [-1,1])B(k*(L/2-1),0,2,2,3,4,trim);
         B(0,0,.28,L,3,.56,0xa87a51);
@@ -36031,7 +36292,7 @@ const PGStructure=(()=>{
         }
         continue;
       }
-      if(roof)continue;
+      if(roof&&!S)continue; // 04.10.0: the indoor ceiling stays closed even when its roof section is broken
       const d=S?(S.h-54)/2:b.h/2;
       if(S){
         B(0,-d/2,H+1,L+.03,d,2,trim);B(0,-d/2,H-1,3,d,3,0x543825);
@@ -36821,7 +37082,7 @@ const PGDoors=(()=>{
   }
   function base(d){return d.inside?0:d.bay?PGSpace.base(d.b):PGSpace.height(d.x,d.y)}
   function opening(p){
-    const d=G.scene===WORLD?near(p):inner(G.scene),gap=PGStructure.breach(p,62);
+    const d=G.scene===WORLD?near(p):inner(G.scene),gap=G.scene===WORLD?PGStructure.breach(p,62):null; // 04.10.0: indoors the doorway portal stays on the door
     if(!gap)return d;
     if(!d||angle(d)<=.001)return gap;
     const cost=q=>Math.hypot(p.x-q.x,p.y-q.y)-(q.half||8);
@@ -36899,7 +37160,9 @@ const PG3D = (()=>{
   const S=PGSpace, m=S.motion(), cache=new Map(), el=id=>document.getElementById(id);
   let canvas,gpu,failed=false,shown=false,dt=0,owner,drag,legacy=false,cam,tools,aim,tip;
   // 4.9.5: the main menu (and every window opened from it) shows the live 3D world instead of the old 2D canvas.
-  const menuView=()=>!G.started&&(G.uiOpen==='menu'||!!UI.prevMenu);
+  // 04.10.0: the main menu is 3D whenever it is on screen, whatever the panel flags say.
+  const menuShown=()=>{const el=document.getElementById('menu');return !!el&&el.classList.contains('open')};
+  const menuView=()=>!G.started&&(G.uiOpen==='menu'||!!UI.prevMenu||menuShown());
   // Death keeps the 3D view behind the (mostly opaque) death screen instead of flashing the 2D canvas.
   const allowed=()=>!failed&&!legacy&&!!G.scene&&(menuView()||(G.started&&!G.minigame&&(!G.camOverride||flyView())));
   // 4.9.5: the factory fly-through pans the old 2D camera; in 3D it gets its own elevated cinematic camera instead.
@@ -37050,6 +37313,7 @@ const PG3D = (()=>{
   }
   function fallback(e){
     if(!failed&&gpu)purge();
+    CH.flat=true;
     console.error('PG3D',e);failed=true;show(false);
     UI.toast(LANG==='ru'?'Ошибка 3D · включён 2D':'3D error · using 2D','red');
   }
@@ -37060,18 +37324,23 @@ const PG3D = (()=>{
       if(indoor)PGRooms.release(indoor,gpu.gl);
       gpu.trim();
     }
+    if(job&&gpu&&!failed)PGWorld.drop(job);job=null;
     indoor=null;cache.clear();PGDamage.bind([],null);
   }
-  function nearby(p){
+  // 4.10.0: meshes are baked in slices, one slice a frame, with what chunk generation left of the streaming budget.
+  // Work starts outside the visible ring and follows the direction of travel, so a forest is ready before it leaves the haze.
+  let job=null;
+  function nearby(p,still){
     const batches=[], far=PGQuality.current.far;
     // Keep a small hysteresis band outside the active ring, even on Low.
-    const active=Math.max(440,far+52), keep=Math.max(active+24,far+126);
+    const ring=Math.max(440,far+52),active=ring+60,keep=active+40,show2=ring*ring;
     for(const [c,b] of cache){
-      if(getChunk(c.cx,c.cy)!==c || c.pgDirty){
+      if(getChunk(c.cx,c.cy)!==c){
         PGWorld.release(b,gpu.gl);cache.delete(c);
       }
     }
-    let baked=0;
+    const [vx,vy]=PGStream.motion,ahead=Math.min(1,60/(Math.hypot(vx,vy)*60||1))*60,here=chunkAt(p.x,p.y),cold=!!here&&!cache.has(here);
+    let want=null,rank=1e9,wd=0;
     for(const c of CH.map.values()){
       const dx=Math.max(0,Math.abs(p.x-c.x-CS/2)-CS/2);
       const dy=Math.max(0,Math.abs(p.y-c.y-CS/2)-CS/2);
@@ -37081,15 +37350,33 @@ const PG3D = (()=>{
         if(b&&d2>keep*keep){PGWorld.release(b,gpu.gl);cache.delete(c)}
         continue;
       }
-      if(!b){
-        // Far chunks join a few per frame, hidden by haze, so streaming never stalls a step.
-        if(d2>150*150&&baked>=2)continue;
-        b=PGWorld.bake(c,gpu);cache.set(c,b);baked++;
+      const d=Math.sqrt(d2);
+      if(!b&&(d2===0||cold&&d<150||still&&d<150)){b=PGWorld.bake(c,gpu);cache.set(c,b)}
+      if(!b||c.pgDirty){
+        // a broken wall or a felled tree first, then the nearest gap; a job that has started is finished first
+        const px=Math.max(0,Math.abs(p.x+vx*ahead-c.x-CS/2)-CS/2),py=Math.max(0,Math.abs(p.y+vy*ahead-c.y-CS/2)-CS/2);
+        const k=(b?d-300:Math.min(d,Math.hypot(px,py)+40)+d*.1)-(job&&job.c===c?160:0);
+        if(k<rank){rank=k;want=c;wd=b?100:d}
+        if(!b)continue;
       }
+      if(d2>show2)continue;
       batches.push([b,Math.sqrt(d2)]);
     }
+    if(still)return batches;
+    PGStream.baking=!!want;
+    if(cold)rush=150;else if(rush)rush=want?rush-1:0;
+    if(want){
+      if(!job||job.dead||job.batch||job.c!==want)job=PGWorld.begin(want,gpu);
+      const ms=rush&&wd>0&&!cache.get(want)?22:Math.max(1.2,PGStream.budget(wd)-PGStream.spent);
+      if(PGWorld.bakeStep(job,ms)){
+        const old=cache.get(want);if(old)PGWorld.release(old,gpu.gl);
+        cache.set(want,job.batch);job=null;
+      }
+    }
+    PGStream.spent=0;
     return batches;
   }
+  let rush=0;
   let indoor=null;
   function room(S0,eye,entities){
     PGDamage.room(S0);
@@ -37357,10 +37644,12 @@ const PG3D = (()=>{
       later.sort((a,b)=>a[1]-b[1]); // front to back: hidden pixels are never shaded
       const solid=[],leaves=[],fine=[];
       for(const [b,d] of later){
-        for(const c of b.solid.cells){const k=reach(c,q.far);if(k>=0)(c.leaf?leaves:solid).push([k,b.solid,c.s,c.n])}
-        // Lawns are dense underfoot and thin out with distance. Tufts are stored in random order, so a prefix is an even sample.
+        for(const c of b.solid.cells){const k=reach(c,q.far);if(k>=0)solid.push([k,b.solid,c.s,c.n])}
+        for(const c of b.leaf.cells){const k=reach(c,q.far);if(k>=0)leaves.push([k,b.leaf,c.s,c.n])}
+        // Lawns are dense underfoot and thin out with distance. Tufts are stored by rank; the shader has already shrunk to nothing
+        // every tuft left out here, because the share is taken at the nearest edge of the cell.
         if(d<q.detail)for(const c of b.detail.cells){const k=reach(c,q.detail);if(k<0)continue;
-          const share=1-.72*smoothstep(q.detail*.16,q.detail*.85,k),n=c.keep+Math.floor((c.n-c.keep)*share/6)*6;fine.push([k,b.detail,c.s,n])}
+          const share=Math.min(1,1.25-1.03*smoothstep(q.detail*.14,q.detail*.78,k)),n=c.keep+Math.ceil((c.n-c.keep)*share/6)*6;fine.push([k,b.detail,c.s,n])}
       }
       for(const l of [solid,leaves,fine])l.sort((a,b)=>a[0]-b[0]);
       gpu.scenery(solid,leaves,fine);
@@ -37388,9 +37677,9 @@ const PG3D = (()=>{
         gpu.scene(WORLD);
         const outside=new PGMesh(),light=new PGMesh();
         PGDoors.paint(outside,dest);
-        for(const [bb,d] of nearby({x:wx,y:wy})){
+        for(const [bb,d] of nearby({x:wx,y:wy},true)){
           for(const f of bb.c.fires)if(Math.hypot(f.x-wx,f.y-wy)<145)camp(outside,light,f,false,m.yaw,cam.pitch,Math.hypot(f.x-eye[0],f.y-eye[1]));
-          gpu.draw(bb.terrain,1,bb.tex);gpu.draw(bb.solid,8);if(d<q.detail)gpu.draw(bb.detail,8);
+          gpu.draw(bb.terrain,1,bb.tex);gpu.draw(bb.solid,8);gpu.draw(bb.leaf,8);if(d<q.detail)gpu.draw(bb.detail,8);
           for(const it of bb.c.inter){
             const other=PGDoors.outer(it);
             if(other&&other.id!==dest.id)PGDoors.paint(outside,other);
@@ -37425,7 +37714,7 @@ const PG3D = (()=>{
     // The save always reloads outside, but a Pause -> Menu while indoors leaves G.scene in the room.
     if(G.scene===WORLD)return {scene:WORLD,ents:G.ents,x:G.player.x,y:G.player.y};
     if(G.worldPos)return {scene:WORLD,ents:G.worldEnts||[],x:G.worldPos.x,y:G.worldPos.y};
-    return null;
+    return {scene:WORLD,ents:G.worldEnts||[],x:G.player.x,y:G.player.y}; // 04.10.0: never drop the menu to 2D
   }
   function menuCamera(a,ratio){
     const t=G.t,az=Math.PI+(window.__menuAz||0)+Math.sin(t*.041)*.5;   // slow sway across the front (south side) of the cabin
@@ -37530,7 +37819,7 @@ const PG3D = (()=>{
   // Requested by diagnostics only. Excludes transient buffers, textures and driver overhead.
   function resources(){
     let staticVertexBytes=0;
-    for(const b of cache.values())staticVertexBytes+=(b.terrain.n+b.solid.n+b.detail.n)*32;
+    for(const b of cache.values())staticVertexBytes+=(b.terrain.n+b.solid.n+b.leaf.n+b.detail.n)*32;
     if(indoor)staticVertexBytes+=(indoor.mesh.n+indoor.floor.n)*32;
     return {chunks:CH.map.size,indoor:!!indoor,staticVertexBytes};
   }
@@ -37892,7 +38181,8 @@ const PGLandmarks=(()=>{
   function sign(m,o,s){
     const i=(ENV.roadSigns||[]).indexOf(s),k=(ENV.km||[]).indexOf?ENV.km.indexOf(s):-1;if(i<0&&k<0)return false;
     const B=m.box.bind(m);m.pose(o.x,o.y,H(o.x,o.y),o.rot?.35:0);
-    if(k>=0){B(0,0,6,5,4,16,0xe6e3d6);B(0,0,12,5.4,4.4,4,ink);B(0,2.3,12,3,.3,2,white);return true}
+    if(k>=0){B(0,0,5.9,5,4,15.8,0xe6e3d6);B(0,0,12.1,5.4,4.4,4.2,ink); // 04.10.0: white top at 13.8 sits under the black cap (10..14.2), no shared plane
+      B(0,2.3,12,3,.3,2,white);return true}
     m.hull(0,0,-2,1,1,30,0x9aa3a3,1,6);
     if(i===0||i===5){m.tri(m.pt(-8,1.3,20),m.pt(8,1.3,20),m.pt(0,1.3,34),red);m.tri(m.pt(-5.2,1.6,21.7),m.pt(5.2,1.6,21.7),m.pt(0,1.6,30.8),0xf2efe2);m.tri(m.pt(-8,.7,20),m.pt(8,.7,20),m.pt(0,.7,34),0x6f7776);B(0,1.9,26,1.3,.3,4,ink);B(0,1.9,22.9,1.3,.3,1.2,ink)}
     else if(i===1||i===4){tube(m,[0,.8,27],[0,1.4,27],7,7,12,red);tube(m,[0,1.4,27],[0,1.8,27],5.3,5.3,12,0xf2efe2);
@@ -38187,7 +38477,7 @@ const PGLife=(()=>{
         const c=b.c;if(!visible(c.x+CS/2,c.y+CS/2,CS*.71+130))continue;
         if(d<[110,190,270][tier])water(fx,glow,c,visible,cam,yaw,night,rain);
         for(const h of c.blds)if(h.lit&&h.pgChim&&visible(h.x+h.w/2,h.y,80))smoke(fx,...h.pgChim,.9,frac(h.x*.37),false);
-        for(const f of c.fires)if(visible(f.x,f.y,60)&&Math.hypot(f.x-E[0],f.y-E[1])<PGQuality.current.detail+60)smoke(fx,f.x,f.y+(f.barrel?14:0),H(f.x,f.y)+(f.barrel?22:15)*(f.barrel?1:f.s||1),.72*(f.s||1),frac(f.x*.41),true);
+        for(const f of c.fires)if(visible(f.x,f.y,60)&&Math.hypot(f.x-E[0],f.y-E[1])<PGQuality.current.detail*.8+60)smoke(fx,f.x,f.y+(f.barrel?14:0),H(f.x,f.y)+(f.barrel?22:15)*(f.barrel?1:f.s||1),.72*(f.s||1),frac(f.x*.41),true);
         for(const it of c.inter)if(it.k==='cave'&&it.s&&!caveOpen(it.s.id)&&visible(it.s.x,it.s.y,50))boards(dyn,it);
       }
       birds(dyn,E);sparks(dyn,glow,E,yaw,pitch,night);
@@ -38652,7 +38942,7 @@ window.PGPreview499 = PGPreview499;
   // ---------- Bestiary: characters / animals / monsters ----------
   UI.animBestiary = function () {
     if (!UI.bcards || !UI.bcards.length) return;
-    const t = G.t, pose = poseOf(t);
+    const pose = 'idle'; // 04.10.0: every bestiary model stays in its idle pose, with no pose caption
     for (const cv of UI.bcards) {
       const k = cv.dataset.k; if (!k || !CHARS[k]) continue;
       const tag = pose + '|' + cv.width;
@@ -38660,9 +38950,6 @@ window.PGPreview499 = PGPreview499;
       const pic = P.actor(k, pose);
       if (!pic) continue;
       P.blit(cv, pic, { pad: 0.05 });
-      const x = cv.getContext('2d'), CW = cv.width;
-      x.fillStyle = 'rgba(230,210,170,0.7)'; x.font = '600 ' + (CW > 300 ? 26 : 13) + 'px ' + WFONT + ', sans-serif'; x.textAlign = 'right';
-      x.fillText(T('an_' + pose), CW - 8, CW > 300 ? 34 : 20);
       cv._p499 = tag;
     }
   };
