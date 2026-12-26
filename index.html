@@ -6823,7 +6823,7 @@ function buildCave(s) {
     mx.putImageData(md, 0, 0); S._mask2 = mc; }
   for (let i = 0; i < S.gw * S.gh; i++) { const a = id2.data[i * 4 + 3] > 120 ? 255 : 0; id2.data[i * 4 + 3] = a; id2.data[i * 4] = id2.data[i * 4 + 1] = id2.data[i * 4 + 2] = 255; S.solid[i] = a ? 1 : 0; }
   x2.putImageData(id2, 0, 0);
-  S.ground = paintCave(W, H, S._mask2 || m2, r, floor, U, ex * U + U / 2, ey * U); delete S._mask2; if (!SMOOTH) S.ground = pixelGround(S.ground, W, H);
+  S.ground = paintCave(W, H, S._mask2 || m2, r, floor, U, ex * U + U / 2, ey * U); delete S._mask2; /* cave floor is already crisp pixel art; pixelGround would blur it */
   const P = (c) => [c[0] * U + U / 2, c[1] * U + U / 2];
   let sx = 0, sy = 0; for (const c of floor) { sx += c[0]; sy += c[1]; }
   S.mid = floor.length ? { x: sx / floor.length * U + U / 2, y: sy / floor.length * U + U / 2 } : { x: W / 2, y: H / 2 };
@@ -6921,30 +6921,55 @@ function placeCaveBoss(S, floor, P, far, U, fx, fy) {
 }
 
 function paintCave(W, H, mask, r, floor, U, exitX, exitY) {
-  const K = 1.5, [g, ctx] = mkCanvas(W * K, H * K); ctx.scale(K, K);
-  ctx.fillStyle = '#4a4239'; ctx.fillRect(0, 0, W, H);
-  const BL = blotSprites(); for (let i = 0; i < 260; i++) { const [a, b] = r.pick(floor), rad = r.range(12, 40); ctx.globalAlpha = r.range(0.1, 0.22); ctx.drawImage(BL[r() < 0.6 ? 1 : 2], a * U + 8 - rad, b * U + 8 - rad, rad * 2, rad * 2); } ctx.globalAlpha = 1;
-  for (let i = 0; i < 900; i++) { const [a, b] = r.pick(floor); D.ell(ctx, a * U + r() * U, b * U + r() * U, r.range(0.6, 2.2), r.range(0.5, 1.4), r() < 0.5 ? '#6a6258' : '#3a3430', 'rgba(10,8,6,0.6)', 0.4); }
-  for (let i = 0; i < 6; i++) { const [a, b] = r.pick(floor); ctx.fillStyle = 'rgba(40,60,80,0.45)'; ctx.beginPath(); ctx.ellipse(a * U + 8, b * U + 8, r.range(8, 18), r.range(4, 8), 0, 0, TAU); ctx.fill(); }
-  const layer = (dy, fill) => { const [t, tx] = mkCanvas(W * K, H * K); tx.imageSmoothingEnabled = true; tx.drawImage(mask, 0, dy * K, W * K, H * K); tx.globalCompositeOperation = 'source-in'; tx.fillStyle = fill; tx.fillRect(0, 0, W * K, H * K); return t; };
-  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.drawImage(layer(6, 'rgba(0,0,0,0.55)'), 0, 0); // contact shadow on the floor
-  ctx.drawImage(layer(0, '#3c332c'), 0, 0); // cliff face
-  { const f = layer(0, '#000'), fx = f.getContext('2d'); fx.globalCompositeOperation = 'source-atop'; const rr = R.make(5); for (let i = 0; i < 1400; i++) { fx.fillStyle = rr() < 0.5 ? 'rgba(120,104,88,0.5)' : 'rgba(20,16,12,0.6)'; fx.fillRect(rr() * W * K, rr() * H * K, rr.range(1, 3) * K, rr.range(3, 9) * K); } ctx.globalAlpha = 0.5; ctx.drawImage(f, 0, 0); ctx.globalAlpha = 1; }
-  ctx.drawImage(layer(-12, '#7a6c5e'), 0, 0); // lit lip
-  const top = layer(-15, '#1b1715'); const tx = top.getContext('2d'); tx.globalCompositeOperation = 'source-atop'; const rr = R.make(9);
-  for (let i = 0; i < 700; i++) { tx.fillStyle = rr() < 0.5 ? 'rgba(80,70,62,0.35)' : 'rgba(0,0,0,0.35)'; tx.beginPath(); tx.ellipse(rr() * W * K, rr() * H * K, rr.range(3, 12) * K, rr.range(2, 7) * K, rr() * 3, 0, TAU); tx.fill(); }
-  ctx.drawImage(top, 0, 0); ctx.restore();
+  // Crisp Minecraft-style pixel stone floor: 1 texel = 2 world units, axis-aligned, no smoothing.
+  const K = 0.5, TW = Math.round(W * K), TH = Math.round(H * K), [g, ctx] = mkCanvas(TW, TH);
+  ctx.imageSmoothingEnabled = false;
+  const hsh = (x, y) => ((Math.imul(x | 0, 374761393) ^ Math.imul(y | 0, 668265263) ^ Math.imul((x + y) | 0, 2246822519)) >>> 0) / 4294967296;
+  const base = ['#3e4752', '#3a434e', '#384049', '#424b56', '#3c444f', '#454f5a'];
+  for (let ty = 0; ty < TH; ty++) for (let tx = 0; tx < TW; tx++) {
+    // Stone bricks 4x3 texels (8x6 world units), every other row shifted by 2 texels, 1-texel dark grout.
+    const row = Math.floor(ty / 3), shift = (row & 1) * 2;
+    const bx = Math.floor((tx + shift) / 4), by = row;
+    const grout = ((tx + shift) % 4) === 0 || (ty % 3) === 0;
+    const n = hsh(bx * 7 + 1, by * 13 + 3), m = hsh(tx, ty);
+    let col = grout ? '#313943' : base[Math.floor(n * base.length)];
+    if (!grout && m > 0.86) col = n > 0.5 ? '#4a5561' : '#343c45';
+    if (!grout && m < 0.05) col = '#5a5348';
+    // moss patches in small pixel clusters
+    const moss = hsh(Math.floor(tx / 3) + 91, Math.floor(ty / 3) + 17);
+    if (moss > 0.90 && m > 0.3) col = m > 0.7 ? '#31452f' : '#2c3d2c';
+    ctx.fillStyle = col; ctx.fillRect(tx, ty, 1, 1);
+  }
+  // crisp pixel puddles on walkable floor
+  for (let i = 0; i < 16; i++) {
+    const [a, b] = r.pick(floor); const px = Math.round((a * U + 8) * K), py = Math.round((b * U + 8) * K), rx = Math.round(r.range(3, 8)), ry = Math.round(r.range(2, 4));
+    for (let y = -ry; y <= ry; y++) for (let x = -rx; x <= rx; x++) {
+      const q = (x * x) / (rx * rx) + (y * y) / (ry * ry); if (q > 1) continue;
+      ctx.fillStyle = q > 0.6 ? '#3d5666' : '#16242f'; ctx.fillRect(px + x, py + y, 1, 1);
+    }
+    ctx.fillStyle = '#5d7a8a'; ctx.fillRect(px - Math.floor(rx / 2), py - Math.floor(ry / 2), Math.max(1, Math.floor(rx / 2)), 1);
+  }
+  // crisp moss speckles
+  for (let i = 0; i < 60; i++) {
+    const [a, b] = r.pick(floor); const px = Math.round((a * U + r() * U) * K), py = Math.round((b * U + r() * U) * K);
+    ctx.fillStyle = r() < 0.5 ? '#31452f' : '#374d33';
+    for (let k = 0; k < 5; k++) ctx.fillRect(px + Math.round(r.range(-3, 3)), py + Math.round(r.range(-2, 2)), 1, 1);
+  }
+  // contact shadow at wall bases, sampled without smoothing so the edge stays pixel-sharp
+  {
+    const [t, tx] = mkCanvas(TW, TH); tx.imageSmoothingEnabled = false; tx.drawImage(mask, 0, 6 * (mask.height / H), TW, TH);
+    const md = tx.getImageData(0, 0, TW, TH).data;
+    const img = ctx.getImageData(0, 0, TW, TH), d = img.data;
+    for (let i = 0; i < TW * TH; i++) if (md[i * 4 + 3] > 120) { d[i * 4] = Math.round(d[i * 4] * 0.55); d[i * 4 + 1] = Math.round(d[i * 4 + 1] * 0.55); d[i * 4 + 2] = Math.round(d[i * 4 + 2] * 0.55); }
+    ctx.putImageData(img, 0, 0);
+  }
   if (exitX != null) {
-    const x = exitX, y = exitY + 10;
-    ctx.save(); ctx.globalCompositeOperation = 'lighter';
-    const spill = ctx.createRadialGradient(x, y, 4, x, y, 70);
-    spill.addColorStop(0, 'rgba(255,248,220,0.9)'); spill.addColorStop(0.4, 'rgba(210,225,255,0.4)'); spill.addColorStop(1, 'rgba(180,200,230,0)');
-    ctx.fillStyle = spill; ctx.beginPath(); ctx.ellipse(x, y + 6, 52, 30, 0, 0, TAU); ctx.fill();
-    const sky = ctx.createLinearGradient(x, y - 8, x, y + 36);
-    sky.addColorStop(0, 'rgba(186,214,255,0.95)'); sky.addColorStop(0.55, 'rgba(255,236,190,0.9)'); sky.addColorStop(1, 'rgba(255,248,220,0.35)');
-    ctx.fillStyle = sky; ctx.beginPath(); ctx.moveTo(x - 22, y + 28); ctx.lineTo(x - 20, y - 4); ctx.quadraticCurveTo(x, y - 28, x + 20, y - 4); ctx.lineTo(x + 22, y + 28); ctx.closePath(); ctx.fill();
-    ctx.restore();
+    const x = Math.round(exitX * K), y = Math.round((exitY + 10) * K);
+    for (let yy = -8; yy <= 12; yy++) for (let xx = -24; xx <= 24; xx++) {
+      const q = (xx * xx) / (24 * 24) + ((yy - 2) * (yy - 2)) / (10 * 10); if (q > 1) continue;
+      ctx.fillStyle = q < 0.25 ? '#d9d2b4' : q < 0.6 ? '#8f97a0' : '#5b6572';
+      ctx.fillRect(x + xx, y + yy, 1, 1);
+    }
   }
   return g;
 }
@@ -31720,6 +31745,7 @@ const PGGraphics = (() => {
     uniform mediump float mode;
     uniform mediump vec3 quality;
     uniform highp float time; uniform mediump float wind;
+    uniform highp float inside;
     varying highp vec2 tex, screen;
     varying mediump vec3 rgb;
     varying highp vec3 wp, rel;
@@ -31744,7 +31770,7 @@ const PGGraphics = (() => {
       portalPoint=vec3(g.x*gateAxis.y-g.y*gateAxis.x,dot(g.xy,gateAxis),g.z);
       highp float z=dot(d,front);
       highp vec2 xy=vec2(dot(d,rightV),dot(d,upV))*lens;
-      gl_Position=vec4(xy,1.00133*z-0.80053,z);
+      gl_Position=vec4(xy,(inside>2.5?1.00033355:1.00133)*z-0.80053,z);
       if(mode==6.0) gl_Position.z=1.01005*z-40.201;
       if(mode==3.0||mode==7.0) gl_Position=vec4(point.xy,mode==3.0?1.:0.,1.);
       rel=d; wp=point; rgb=color; tex=uv; screen=vec2(point.x,mode==7.0?point.z:point.y);
@@ -31922,7 +31948,9 @@ const PGGraphics = (() => {
       float fog=smoothstep(range*(.46-.26*rain),range,depth);fog*=.35+.65*fog;
       #endif
       fog=max(fog,mist*smoothstep(12.,range*.8,depth)*.94);
-      vec3 haze=inside>.5?(inside>2.5?vec3(.006,.006,.012):vec3(.055,.06,.066)):fog<.004?hor:mix(sky(normalize(vec3(ray.xy,max(.03,ray.z*.6)))),hor*.9,mist*.8);
+      // Caves: no distance fog inside the cave itself; full darkness only well past the cave diagonal and before the extended far plane (~2400).
+      if(inside>2.5)fog=smoothstep(1300.,2000.,depth);
+      vec3 haze=inside>.5?(inside>2.5?vec3(.018,.015,.017):vec3(.055,.06,.066)):fog<.004?hor:mix(sky(normalize(vec3(ray.xy,max(.03,ray.z*.6)))),hor*.9,mist*.8);
       if(M(4.)){
         float a=max(0.,1.-dot(tex,tex));
         gl_FragColor=vec4(rgb,a*a*(1.-fog)*(.16+.30*night));return;
@@ -32009,6 +32037,31 @@ const PGGraphics = (() => {
           alb*=1.+near*((floor(n1*4.)/3.-.5)*.10+(n2-.5)*.13);
         }
       }
+      // Cave overhaul: world-space pixel stone on marked rock (uv.x = -6). Never stretched by face size.
+      if(inside>2.5&&mode==0.&&tex.x<-5.5&&tex.x>-6.5){
+        vec3 an=abs(N);
+        vec2 q=an.z>.62?wp.xy:(an.x>an.y?wp.yz:wp.xz);
+        vec2 p=floor(q/1.55);
+        float row=floor(p.y/3.0);
+        float shift=mod(row,2.0)*2.0;
+        float col=floor((p.x+shift)/5.0);
+        float fx=mod(p.x+shift,5.0),fy=mod(p.y,3.0);
+        float mortar=(fx<.5||fy<.5)?1.:0.;
+        float h1=hash(vec2(col,row)+2.3),h2=hash(p+8.1),h3=hash(floor(q/9.0)+4.7);
+        float shade=.88+.16*h1;
+        shade*=.94+.10*h2;
+        shade*=.94+.12*h3;
+        if(an.z<.62){float strata=floor(wp.z/7.0);shade*=.90+.16*hash(vec2(strata,1.7));}
+        if(mortar>.5)shade*=.80;
+        alb*=shade;
+        float moss=hash(floor(q/6.0)+21.4);
+        float low=1.-smoothstep(4.,22.,wp.z);
+        if(moss>.74&&(low>.15||an.z>.62)&&h2>.35)alb=mix(alb,vec3(.16,.27,.15)*(.75+.4*h2),(.28+.42*low)*smoothstep(.74,.92,moss));
+        float ore=hash(p+71.3);
+        if(ore>.986)alb=mix(alb,vec3(.05,.055,.06),.78);
+        else if(ore>.974)alb=mix(alb,vec3(.48,.30,.18),.62);
+        else if(ore>.968)alb=mix(alb,vec3(.22,.42,.46),.45);
+      }
       alb*=alb;
       if(inside<.5&&snow>.01&&((G==1)||M(8.))&&code<.5){
         float cover=(grass>.5?smoothstep(.8,3.6,tex.y)*.86:smoothstep(.35,.75,N.z))*snow;
@@ -32019,7 +32072,7 @@ const PGGraphics = (() => {
       float heat=M(0.)||M(5.)||M(8.)?clamp(tex.x,0.,1.):0.;
       if(inside>.5){
         vec3 tint=mix(vec3(1.09,.999,.877),vec3(.87,.96,1.08),step(1.5,inside));
-        if(inside>2.5)tint=vec3(.94,.95,1.1)*(.49+.57*(1.-smoothstep(10.,133.,depth)));
+        if(inside>2.5)tint=vec3(.90,.94,1.08)*(.40+.46*(1.-smoothstep(8.,150.,depth)));
         else tint*=1.-.18*smoothstep(20.,210.,depth);
         light=tint*tint*(1.32+.22*N.z)+lampLight(wp,N);
       }else{
@@ -32043,6 +32096,8 @@ const PGGraphics = (() => {
         if((G==1)||M(8.))alb*=1.-.28*rain*max(N.z,0.);
       }
       light=mix(light,mix(vec3(1.24,1.05,.82),vec3(1.60,.82,.66),night),heat);
+      if(inside>2.5&&mode==0.&&tex.x<-6.5&&tex.x>-7.5)light=vec3(1.05,1.55,1.75);
+      if(inside>2.5&&mode==0.&&tex.x<-7.5&&tex.x>-8.5)light=vec3(1.15,1.55,1.05);
       vec3 c=alb*light;
       if(M(5.)){gl_FragColor=vec4(finish(mix(c,haze,fog*.6)),tex.y*(1.-fog*fog));return;}
       gl_FragColor=vec4(finish(mix(c,haze,fog)),1.);
@@ -32108,13 +32163,13 @@ const PGGraphics = (() => {
       if(data)gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),dynamic?gl.DYNAMIC_DRAW:gl.STATIC_DRAW);
       return {id,n:data?data.length/8:0};
     }
-    function texture(canvas,mip){
+    function texture(canvas,mip,nearest){
       const t=gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D,t);
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,mip?gl.LINEAR_MIPMAP_LINEAR:gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,nearest?gl.NEAREST:gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,nearest?gl.NEAREST:mip?gl.LINEAR_MIPMAP_LINEAR:gl.LINEAR);
       gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,canvas);
       if(mip) gl.generateMipmap(gl.TEXTURE_2D);
       if(mip&&aniso&&PGQuality.tier)gl.texParameterf(gl.TEXTURE_2D,aniso.TEXTURE_MAX_ANISOTROPY_EXT,Math.min(PGQuality.tier===2?8:4,gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
@@ -36041,37 +36096,221 @@ const PGRooms=(()=>{
     }
   }
   function cavern(m,S){
-    const W=S.gw,H=S.gh, a=S.solid;
-    const solid=(x,y)=>x<0||y<0||x>=W||y>=H||a[y*W+x];
-    // Only exposed edges of the actual walk mask become rock walls.
+    const W=S.gw,H=S.gh,a=S.solid,C=CELL;
+    const solid=(x,y)=>x<0||y<0||x>=W||y>=H||!!a[y*W+x];
+    const hsh=(i,j)=>(((i*73856093)^(j*19349663)^((i+17)*(j+31)*83492791))>>>0);
+    const rock=[0x6a7380,0x5c6570,0x747e8a,0x535c68,0x68727c,0x4c5560];
+    const wood=0x6e4728,woodD=0x4a2e1a,woodL=0x8a5c34;
+    // Distance (in cells) from each walkable cell to the nearest rock.
+    const dist=new Uint8Array(W*H);dist.fill(255);
+    const qx=new Int16Array(W*H),qy=new Int16Array(W*H);let qn=0;
     for(let j=0;j<H;j++)for(let i=0;i<W;i++){
-      if(solid(i,j))continue;
-      const x=i*CELL,y=j*CELL;
-      const edge=(x1,y1,x2,y2)=>{
-        const c=[0x665951,0x625750,0x594e48,0x6a6157][(i+j*3)%4];
-        m.quad([x1,y1,0],[x2,y2,0],[x2,y2,52],[x1,y1,52],c);
-      };
-      if(solid(i,j-1))edge(x,y,x+CELL,y);
-      if(solid(i,j+1))edge(x,y+CELL,x+CELL,y+CELL);
-      if(solid(i-1,j))edge(x,y,x,y+CELL);
-      if(solid(i+1,j))edge(x+CELL,y,x+CELL,y+CELL);
+      if(solid(i,j)){dist[j*W+i]=0;continue}
+      if(solid(i-1,j)||solid(i+1,j)||solid(i,j-1)||solid(i,j+1)){dist[j*W+i]=1;qx[qn]=i;qy[qn]=j;qn++}
     }
-    m.box(S.w/2,S.h/2,53,S.w,S.h,4,0x4a403c);
-    // 04.10.0: uneven voxel rock slabs and stalactites under the ceiling, only above walkable floor.
-    const rock=[0x5a504a,0x514842,0x625750,0x473e3a,0x5e554d];
-    for(let j=0;j<H;j+=3)for(let i=0;i<W;i+=3){
-      if(solid(i,j))continue;
-      const hsh=((i*73856093)^(j*19349663))>>>0, k=hsh%7;
-      const x=i*CELL+CELL*1.5,y=j*CELL+CELL*1.5;
-      const drop=1.2+(hsh%5)*.7;
-      m.box(x,y,51.2-drop/2,CELL*3-.4,CELL*3-.4,drop,rock[k%5]);
-      if(k===0||k===3){
-        const len=5+(hsh>>3)%9, w=2.2+(hsh>>5)%3*.8;
-        m.box(x+((hsh>>7)%5)-2,y+((hsh>>9)%5)-2,51.2-drop-len/2,w,w,len,rock[(k+2)%5]);
-        m.box(x+((hsh>>7)%5)-2,y+((hsh>>9)%5)-2,51.2-drop-len-1.1,w*.5,w*.5,2.4,rock[(k+1)%5]);
+    for(let h=0;h<qn;h++){
+      const i=qx[h],j=qy[h],d=dist[j*W+i];
+      for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
+        const x=i+dx,y=j+dy;
+        if(x<0||y<0||x>=W||y>=H||solid(x,y))continue;
+        if(dist[y*W+x]>d+1){dist[y*W+x]=d+1;qx[qn]=x;qy[qn]=y;qn++}
       }
     }
-    const exit=S.exit;
+    const distAt=(x,y)=>{const i=Math.floor(x/C),j=Math.floor(y/C);if(i<0||j<0||i>=W||j>=H)return 0;return dist[j*W+i]};
+    const blocked=(x,y,r=16)=>{
+      if(S.exit&&Math.hypot(S.exit.x-x,S.exit.y-y)<36)return true;
+      for(const o of S.objs||[])if(Math.hypot(o.x-x,o.y-y)<r+8)return true;
+      for(const o of S.spawns||[])if(Math.hypot(o.x-x,o.y-y)<r)return true;
+      for(const o of S.inter||[])if(Math.hypot(o.x-x,o.y-y)<r)return true;
+      return false;
+    };
+    const vault=d=>{const t=Math.min(18,Math.max(1,d));return 48+Math.floor((t-1)/2)*2};
+
+    m.mark(-6,0,()=>{
+      // Textured rock walls on exposed edges of the walk mask.
+      for(let j=0;j<H;j++)for(let i=0;i<W;i++){
+        if(solid(i,j))continue;
+        const x=i*C,y=j*C;
+        const edge=(x1,y1,x2,y2,nx,ny)=>{
+          const c=rock[(i*3+j*5)%rock.length];
+          m.quad([x1,y1,0],[x2,y2,0],[x2,y2,66],[x1,y1,66],c);
+          const hs=hsh(i,j);
+          // Blocky strata and shallow ledges, kept thin so they never read as walkable cover.
+          if(hs%3===0){
+            const z=8+(hs%5)*7,len=C*(1+(hs>>>3)%2),thick=1.6+(hs>>>5)%2*.6;
+            const mx=(x1+x2)/2+nx*thick*.45,my=(y1+y2)/2+ny*thick*.45;
+            const horiz=Math.abs(x2-x1)>Math.abs(y2-y1);
+            m.box(mx,my,z,horiz?len:thick,horiz?thick:len,2.2+(hs>>>7)%3,rock[(hs>>>2)%rock.length]);
+          }
+          if(hs%7===1){
+            const z=22+(hs%4)*6;
+            const mx=(x1+x2)/2+nx*1.1,my=(y1+y2)/2+ny*1.1;
+            const horiz=Math.abs(x2-x1)>Math.abs(y2-y1);
+            m.box(mx,my,z,horiz?C*.8:2.2,horiz?2.2:C*.8,3.4,rock[(hs>>>4)%rock.length]);
+          }
+        };
+        if(solid(i,j-1))edge(x,y,x+C,y,0,1);
+        if(solid(i,j+1))edge(x,y+C,x+C,y+C,0,-1);
+        if(solid(i-1,j))edge(x,y,x,y+C,1,0);
+        if(solid(i+1,j))edge(x+C,y,x+C,y+C,-1,0);
+      }
+
+      // Stepped voxel vault. Tiles are 2 cells (8 units) so the arch reads as blocks, not office tiles.
+      const T=2,tw=Math.ceil(W/T),th=Math.ceil(H/T);
+      const top=new Float32Array(tw*th);top.fill(-1);
+      for(let tj=0;tj<th;tj++)for(let ti=0;ti<tw;ti++){
+        let best=0,any=false;
+        for(let j=tj*T;j<Math.min(H,(tj+1)*T);j++)for(let i=ti*T;i<Math.min(W,(ti+1)*T);i++){
+          if(solid(i,j))continue;
+          any=true;best=Math.max(best,dist[j*W+i]);
+        }
+        if(!any)continue;
+        // Use the deepest sample so a tile straddling a wall still steps with the open side,
+        // but pull edge tiles down when most of the tile hugs rock.
+        let sum=0,n=0,mn=99;
+        for(let j=tj*T;j<Math.min(H,(tj+1)*T);j++)for(let i=ti*T;i<Math.min(W,(ti+1)*T);i++){
+          if(solid(i,j))continue;sum+=dist[j*W+i];n++;mn=Math.min(mn,dist[j*W+i]);
+        }
+        const d=n?Math.round(sum/n*.45+mn*.55):1;
+        top[tj*tw+ti]=vault(Math.max(1,d));
+      }
+      const ceilAt=(ti,tj)=>ti<0||tj<0||ti>=tw||tj>=th?-1:top[tj*tw+ti];
+      for(let tj=0;tj<th;tj++)for(let ti=0;ti<tw;ti++){
+        const z=ceilAt(ti,tj);if(z<0)continue;
+        const x=ti*T*C+T*C/2,y=tj*T*C+T*C/2,hs=hsh(ti+3,tj+9);
+        const thick=66-z;
+        const jag=(hs%5===0)?2:0;m.box(x,y,z+thick/2+jag/2,T*C+.15,T*C+.15,thick+jag,rock[hs%rock.length]);
+        // Occasional hanging rock chunks on the vault, irregular not gridded.
+        if(hs%11===0){
+          const drop=2+(hs>>>4)%4;
+          m.box(x+((hs>>>6)%5)-2,y+((hs>>>8)%5)-2,z-drop/2,3.2+(hs>>>2)%3,3.2+(hs>>>5)%3,drop,rock[(hs>>>3)%rock.length]);
+        }
+      }
+
+      // Tapered stalactites in sparse clusters, hanging from the local vault.
+      for(let tj=1;tj<th-1;tj++)for(let ti=1;ti<tw-1;ti++){
+        const z=ceilAt(ti,tj);if(z<0)continue;
+        const hs=hsh(ti*5+1,tj*7+2);
+        if(hs%9!==0)continue;
+        const x=ti*T*C+T*C/2+((hs>>>3)%5)-2,y=tj*T*C+T*C/2+((hs>>>6)%5)-2;
+        if(blocked(x,y,10))continue;
+        const big=hs%27===0;
+        const base=big?7.2:4.6+(hs>>>4)%3;
+        const len=big?14+(hs>>>8)%5:7+(hs>>>8)%6;
+        const tip=Math.max(z-len,40);
+        const L=z-tip;
+        m.box(x,y,z-L*.16,base,base,L*.32,rock[hs%rock.length]);
+        m.box(x+((hs>>>2)%3)-1,y,z-L*.48,base*.62,base*.62,L*.36,rock[(hs+1)%rock.length]);
+        m.box(x,y+((hs>>>5)%3)-1,z-L*.78,base*.34,base*.34,L*.30,rock[(hs+2)%rock.length]);
+        m.box(x,y,tip+L*.06,Math.max(1.1,base*.18),Math.max(1.1,base*.18),L*.14,rock[(hs+3)%rock.length]);
+        if(big&&hs%2===0){
+          m.box(x+base*.7,y-1,z-L*.28,base*.45,base*.45,L*.4,rock[(hs+4)%rock.length]);
+        }
+      }
+    });
+
+    // Stalagmites, pebbles and floor rocks near walls, never on chests, spawns or the exit.
+    m.mark(-6,0,()=>{
+      for(let j=1;j<H-1;j++)for(let i=1;i<W-1;i++){
+        if(solid(i,j))continue;
+        const d=dist[j*W+i],hs=hsh(i+11,j+19);
+        const x=i*C+C/2,y=j*C+C/2;
+        if(d<=2&&hs%17===0&&!blocked(x,y,14)){
+          const h=5+(hs>>>3)%8,w=2.4+(hs>>>6)%3;
+          m.box(x,y,h*.22,w*1.7,w*1.6,h*.44,rock[hs%rock.length]);
+          m.box(x+.3,y-.2,h*.58,w*1.05,w,h*.36,rock[(hs+2)%rock.length]);
+          m.box(x,y,h*.86,w*.5,w*.48,h*.28,rock[(hs+1)%rock.length]);
+        }else if(d<=4&&hs%97===0&&!blocked(x,y,8)){
+          const s=1.3+(hs>>>4)%3*.6;
+          m.box(x+((hs>>>2)%3)-1,y+((hs>>>5)%3)-1,s*.45,s*1.6,s*1.3,s*.9,rock[(hs+3)%rock.length]);
+          if(hs%2)m.box(x+2,y-1,s*.3,s,s*.8,s*.6,rock[(hs+1)%rock.length]);
+        }
+      }
+    });
+
+    // Wooden mine frames and wall torches along the entrance corridor and chamber edges.
+    const spots=[];
+    for(let j=2;j<H-2;j+=2)for(let i=2;i<W-2;i+=2){
+      if(solid(i,j))continue;
+      const d=dist[j*W+i];
+      if(d<2||d>4)continue;
+      const x=i*C+C/2,y=j*C+C/2;
+      if(blocked(x,y,18))continue;
+      spots.push({x,y,i,j,d,hs:hsh(i,j),nearExit:S.exit?Math.hypot(S.exit.x-x,S.exit.y-y):999});
+    }
+    spots.sort((a,b)=>a.nearExit-b.nearExit);
+    const placed=[];
+    const farEnough=(x,y,r)=>placed.every(p=>Math.hypot(p.x-x,p.y-y)>r);
+    let frames=0,torches=0;
+    const lights=S.lights||(S.lights=[]);
+    const addTorch=(x,y,z)=>{
+      m.box(x,y,z-3,1.3,1.3,5,0x3a2a1c);
+      m.box(x,y,z-.2,2.6,2.6,1.1,0x3e4448);
+      m.mark(1,0,()=>{
+        m.box(x,y,z+2.2,1.8,1.8,3.4,0xff9a32);
+        m.box(x,y,z+4.1,1.1,1.1,2.2,0xffd36a);
+      });
+      lights.push({x,y,rad:120,col:[255,150,60],k:1.05,cave:1,torch:1});
+    };
+    for(const s of spots){
+      if(frames>=5&&torches>=8)break;
+      if(!farEnough(s.x,s.y,46))continue;
+      // Direction toward nearest wall, to mount props against rock.
+      let nx=0,ny=0,bd=99;
+      for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1]]){
+        for(let k=1;k<8;k++){
+          if(solid(s.i+dx*k,s.j+dy*k)){if(k<bd){bd=k;nx=dx;ny=dy}break}
+        }
+      }
+      if(!nx&&!ny)continue;
+      const wx=s.x+nx*Math.max(0,bd-1)*C,wy=s.y+ny*Math.max(0,bd-1)*C;
+      if(s.nearExit<220&&frames<3||frames<5&&s.hs%3===0){
+        // Timber support: two posts against opposite walls if the span is a corridor, else one wall post and a beam.
+        const px=wx-nx*2.2,py=wy-ny*2.2;
+        if(!blocked(px,py,12)){
+          m.box(px,py,22,3.2,3.2,44,wood);
+          m.box(px,py,43.2,4.2,4.2,2.2,woodD);
+          m.box(px-ny*7,py+nx*7,45.2,Math.abs(nx)>Math.abs(ny)?3.4:16,Math.abs(ny)>Math.abs(nx)?3.4:16,2.6,woodL);
+          if(s.hs%2===0){
+            m.box(px+3.5,py+2.2,4,6,5,7,0x7a5230);
+            m.box(px+3.5,py+2.2,7.6,6.3,5.3,1.1,woodD);
+          }else{
+            m.hull(px-3,py+2,0,3.2,3.2,8,0x5c4634,1,8);
+            m.hull(px-3,py+2,7.2,3.4,3.4,1,0x3a3028,1,8);
+          }
+          frames++;placed.push({x:s.x,y:s.y});
+        }
+      }
+      if(torches<9&&farEnough(wx,wy,28)){
+        const tx=wx-nx*1.6,ty=wy-ny*1.6;
+        addTorch(tx,ty,26+(s.hs%3)*2);
+        torches++;placed.push({x:tx,y:ty});
+      }
+    }
+
+    // Bioluminescent crystal clusters and glowing mushrooms along damp wall bases.
+    let crystals=0,shrooms=0;
+    for(let j=2;j<H-2&&(crystals<14||shrooms<12);j++)for(let i=2;i<W-2;i++){
+      if(solid(i,j))continue;
+      const d=dist[j*W+i];if(d!==1&&d!==2)continue;
+      const hs=hsh(i+41,j+7);
+      const x=i*C+C/2,y=j*C+C/2;
+      if(blocked(x,y,12))continue;
+      if(crystals<14&&hs%29===0){
+        m.mark(-7,0,()=>{
+          m.box(x,y,3.2,2.2,2.0,6.4,0x3ad0d8);
+          m.box(x+1.8,y-.6,2.2,1.5,1.4,4.4,0x2aa8c4);
+          m.box(x-1.5,y+.8,1.8,1.3,1.2,3.6,0x7af0e4);
+          m.box(x+.4,y+1.4,4.6,1.1,1.0,3.2,0xb8fff4);
+        });
+        crystals++;
+      }else if(shrooms<12&&hs%31===0){
+        m.box(x,y,1.6,.8,.8,3.2,0xd5e5ca);
+        m.mark(-8,0,()=>m.box(x,y,3.6,3.2,3.0,1.5,0x5dffb0));
+        if(hs%2){m.box(x+2.2,y+1,1.1,.6,.6,2.2,0xd5e5ca);m.mark(-8,0,()=>m.box(x+2.2,y+1,2.5,2.2,2.1,1.1,0x7dffc4))}
+        shrooms++;
+      }
+    }
   }
   function shell(m,S){
     const w=S.w,h=S.h,lab=S.kind==='lab',fac=S.kind==='factory',y=lab?30:fac?92:44,t=lab?14:10,H=fac?70:lab?54:38;
@@ -36119,8 +36358,10 @@ const PGRooms=(()=>{
       furniture(m,o,S);
       const part=PGDamage.object(o,S);if(part)parts.push(part);
     }
-    const cv=document.createElement('canvas');cv.width=Math.min(1024,w*2);cv.height=Math.min(1024,h*2);
-    const ctx=cv.getContext('2d');
+    const cv=document.createElement('canvas'),cave=S.kind==='cave'&&S.ground;
+    // Cave floor: keep the source texels 1:1 (no resample) and upload with NEAREST so pixels stay sharp.
+    cv.width=cave?S.ground.width:Math.min(1024,w*2);cv.height=cave?S.ground.height:Math.min(1024,h*2);
+    const ctx=cv.getContext('2d');ctx.imageSmoothingEnabled=!cave;
     ctx.fillStyle='#372e25';ctx.fillRect(0,0,cv.width,cv.height);
     if(S.ground)ctx.drawImage(S.ground,0,0,cv.width,cv.height);
     ctx.scale(cv.width/w,cv.height/h);
@@ -36128,7 +36369,7 @@ const PGRooms=(()=>{
     for(const o of S.objs)if(o.rect){
       const [x,y,dx,dy]=o.rect;ctx.fillRect(o.x+x-1,o.y+y-1,dx+4,dy+3);
     }
-    return {S,parts,revision:PGDamage.revision(),n:S.objs.length,mesh:gpu.buffer(m.data),floor:gpu.buffer(floor.data),tex:gpu.texture(cv,false)};
+    return {S,parts,revision:PGDamage.revision(),n:S.objs.length,mesh:gpu.buffer(m.data),floor:gpu.buffer(floor.data),tex:gpu.texture(cv,false,!!cave)};
   }
   function release(b,gl){gl.deleteBuffer(b.mesh.id);gl.deleteBuffer(b.floor.id);gl.deleteTexture(b.tex)}
   return {bake,release};
