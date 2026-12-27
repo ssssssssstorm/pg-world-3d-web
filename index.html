@@ -6356,6 +6356,7 @@ function addBuilding(c, b, h) {
   // lantern by the door of lit houses
   if (b.lit) { const lx = b.x + b.door - 24, ly = b.y + b.h + 8; const o = h.prop(ENV.lantern, lx, ly, { r: 3 }); if (o) c.lights.push({ x: lx, y: ly - 8, rad: 140, col: [255, 210, 140], k: 1.05, lamp: 1 }); }
   c.paint.push({ k: 'apron', b });
+  PGHomes.place(c,b,h);
 }
 function* villageSteps(c, V, h) {
   for (const b of V.buildings) { if (PGStream.due()) yield; if (b.x < c.x + CS + 40 && b.x + b.w > c.x - 40 && b.y < c.y + CS + 60 && b.y + b.h > c.y - 40) addBuilding(c, b, h); }
@@ -7017,6 +7018,92 @@ function paintCave(W, H, mask, r, floor, U, exitX, exitY) {
   }
   return g;
 }
+'use strict';
+// ===== 04.10.3: ordinary houses stand in the world itself. =====
+// The furniture, loot, beds, workbenches and people of a house are laid out inside its real footprint
+// (b.x..b.x+b.w, b.y..b.y+b.h). Walking in through the door or a broken wall never changes the scene,
+// so an intact house and a house with a broken wall are drawn by exactly the same pass.
+const PGHomes=(()=>{
+  const cache=new Map();
+  const WALL=21, BACK=21; // 04.10.3: wide enough for the player to walk along every wall and round the ends of the furniture // leave a walking strip along every wall, so a broken section is always a passage
+  function area(b){return {x0:b.x+WALL,y0:b.y+BACK,x1:b.x+b.w-WALL,y1:b.y+b.h-WALL}}
+  function box(o){
+    const rc=o.rect||(o.r?[-o.r,-.6*o.r,o.r*2,o.r*1.2]:null);
+    if(!rc||o.k==='decal')return null;
+    return [o.x+rc[0],o.y+rc[1],o.x+rc[0]+rc[2],o.y+rc[1]+rc[3]];
+  }
+  function layout(b){
+    const token=G.seed+'|'+G.day+'|'+JSON.stringify(G.base&&G.base.up||{})+'|'+G.cleared[b.id];
+    const hit=cache.get(b);
+    if(hit&&hit.token===token)return hit.L;
+    const S=buildHouse(b),A=area(b),W=S.w,H=S.h;
+    const mx=x=>A.x0+(x-10)/(W-20)*(A.x1-A.x0), my=y=>A.y0+(y-44)/(H-54)*(A.y1-A.y0);
+    const objs=S.objs.map(o=>Object.assign({},o,{x:mx(o.x),y:my(o.y),pgKey:'I'+S.id+':'+(Math.round(o.x*10)+'/'+Math.round(o.y*10)),pgHome:b.id,pgB:b}));
+    const inter=S.inter.filter(i=>i.k!=='exit').map(i=>Object.assign({},i,{x:mx(i.x),y:my(i.y),pgHome:b.id,pgB:b}));
+    const spawns=S.spawns.map(d=>Object.assign({},d,{x:mx(d.x),y:my(d.y),pgHouse:b.id}));
+    const lights=S.lights.map(l=>Object.assign({},l,{x:mx(l.x),y:my(l.y),rad:Math.min(l.rad,Math.max(b.w,b.h)*.8)}));
+    const fires=S.fires.map(f=>Object.assign({},f,{x:mx(f.x),y:my(f.y)}));
+    const solid=objs.filter(o=>box(o));
+    const lane=[b.x+b.door-13,b.y+b.h-30,b.x+b.door+13,b.y+b.h];
+    const shift=(o,dx,dy)=>{o.x+=dx;o.y+=dy};
+    const clampIn=o=>{const q=box(o);if(!q)return;let dx=0,dy=0;
+      if(q[0]<A.x0)dx=A.x0-q[0];else if(q[2]>A.x1)dx=A.x1-q[2];
+      if(q[1]<A.y0)dy=A.y0-q[1];else if(q[3]>A.y1)dy=A.y1-q[3];
+      shift(o,dx,dy)};
+    const moved=new Map(objs.map(o=>[o,[o.x,o.y]]));
+    for(let it=0;it<60;it++){
+      let busy=false;
+      for(const o of solid)clampIn(o);
+      for(let i=0;i<solid.length;i++)for(let j=i+1;j<solid.length;j++){
+        const a=box(solid[i]),c=box(solid[j]),gap=1.5;
+        const ox=Math.min(a[2],c[2])-Math.max(a[0],c[0])+gap,oy=Math.min(a[3],c[3])-Math.max(a[1],c[1])+gap;
+        if(ox<=0||oy<=0)continue;busy=true;
+        if(ox<oy){const s=(solid[i].x<=solid[j].x?-1:1)*ox/2;shift(solid[i],s,0);shift(solid[j],-s,0)}
+        else{const s=(solid[i].y<=solid[j].y?-1:1)*oy/2;shift(solid[i],0,s);shift(solid[j],0,-s)}
+      }
+      for(const o of solid){
+        const q=box(o);
+        const ox=Math.min(q[2],lane[2])-Math.max(q[0],lane[0]),oy=Math.min(q[3],lane[3])-Math.max(q[1],lane[1]);
+        if(ox>0&&oy>0){busy=true;shift(o,0,-(oy+.5))}
+      }
+      if(!busy)break;
+    }
+    for(const o of solid)clampIn(o);
+    const delta=p=>{let best=null,bd=34;for(const o of objs){const [ox,oy]=moved.get(o),d=Math.hypot(p.x0-ox,p.y0-oy);if(d<bd){bd=d;best=o}}
+      return best?[best.x-moved.get(best)[0],best.y-moved.get(best)[1]]:[0,0]};
+    for(const i of inter){const d=delta({x0:i.x,y0:i.y-6});i.x+=d[0];i.y+=d[1];
+      i.x=clamp(i.x,A.x0+2,A.x1-2);i.y=clamp(i.y,A.y0+2,A.y1-1)}
+    for(const d of spawns){d.x=clamp(d.x,A.x0+6,A.x1-6);d.y=clamp(d.y,A.y0+6,A.y1-6);
+      if(Math.abs(d.x-b.x-b.door)<12&&d.y>b.y+b.h-30)d.x=b.x+b.door+(d.x<b.x+b.door?-16:16)}
+    const L={b,objs,inter,spawns,lights,fires,theme:S.theme};
+    cache.set(b,{token,L});return L;
+  }
+  function place(c,b,h){
+    if(b.factory)return;
+    const L=layout(b);
+    for(const o of L.objs){
+      if(PGDamage.gone(o.pgKey))continue;
+      const q=box(o);
+      if(q)h.sRect(q[0],q[1],q[2]-q[0],q[3]-q[1],1,o.pgKey);
+      if(h.inC(o.x,o.y)&&!c.objs.some(u=>u.pgKey===o.pgKey))c.objs.push(o);
+    }
+    for(const i of L.inter)if(h.inC(i.x,i.y)&&!c.inter.some(u=>u.pgHome===b.id&&u.k===i.k&&Math.abs(u.x-i.x)<.01&&Math.abs(u.y-i.y)<.01))c.inter.push(i);
+    const cleared=G.cleared[b.id]!==undefined&&G.day-G.cleared[b.id]<3;
+    for(const d of L.spawns){
+      if(d.guard&&cleared)continue;
+      if(h.inC(d.x,d.y)&&!c.spawns.some(u=>u.id===d.id))c.spawns.push(d);
+    }
+    for(const l of L.lights)if(h.inC(l.x,l.y)){const stove=l.fire&&L.objs.find(u=>u.spr===ENV.stove&&Math.hypot(u.x-l.x,u.y-(l.y+10))<3);c.lights.push(Object.assign({},l,{pgHome:b.id,pgStove:stove&&stove.pgKey}))}
+    for(const f of L.fires)if(h.inC(f.x,f.y))c.fires.push(Object.assign({},f,{pgHome:b.id}));
+  }
+  function at(x,y,pad=0){
+    for(const c of CH.map.values())for(const b of c.blds)if(!b.factory&&x>b.x+pad&&x<b.x+b.w-pad&&y>b.y+pad&&y<b.y+b.h-pad)return b;
+    return null;
+  }
+  function roofed(b){return !PGStructure.plan(b).some(t=>t.s<2&&PGDamage.gone(t.id+'r'))}
+  return {layout,place,at,roofed,area};
+})();
+window.PGHomes=PGHomes;
 </script>
 <script>
 'use strict';
@@ -7078,7 +7165,18 @@ function exitScene() {
   G.camSnap = 1; G.camInit = undefined; UI.refresh(); saveSoon();
 }
 function checkCleared() {
-  const S = G.scene; if (S === WORLD || !S.spawns.some(d => d.guard)) return; if (G.cleared[S.id] !== undefined && G.day - G.cleared[S.id] < 3) return;
+  if (G.scene === WORLD) { // 04.10.3: house guards live in the world, inside their house
+    const ids = new Set((G.ents || []).filter(e => e.guard && e.pgHouse).map(e => e.guard));
+    for (const id of ids) {
+      if (G.cleared[id] !== undefined && G.day - G.cleared[id] < 3) continue;
+      if (G.ents.some(e => e.guard === id && !e.dead)) continue;
+      G.cleared[id] = G.day; UI.toast('✔ ' + T('cleared'), 'gold'); ev('quest');
+      const b = [...CH.map.values()].flatMap(c => c.blds).find(b => b.id === id);
+      questEvent('clear', 'building', id, b && b.role);
+    }
+    return;
+  }
+  const S = G.scene; if (!S.spawns.some(d => d.guard)) return; if (G.cleared[S.id] !== undefined && G.day - G.cleared[S.id] < 3) return;
   if (G.ents.some(e => e.guard === S.id && !e.dead)) return; G.cleared[S.id] = G.day; UI.toast('✔ ' + T('cleared'), 'gold'); ev('quest');
   questEvent('clear', S.kind === 'cave' ? 'cave' : 'building', S.id, S.b && S.b.role);
 }
@@ -7199,6 +7297,7 @@ function faceTo(e, dx, dy) { if (Math.abs(dx) > Math.abs(dy) * 0.9) { e.dir = 's
 function surfaceAt(x, y) { if (G.scene.kind === 'house') return 'wood'; if (G.scene.kind === 'cave') return 'dirt'; if (typeof isSwamp === 'function' && isSwamp(x, y)) return 'dirt'; const d = roadDist(x, y); if (d < ROAD_HW) return waterRaw(x, y) > 0 ? 'wood' : 'road'; return 'grass'; }
 function tickSink(dt, bog) {
   if (G.dead) return;
+  if (!G.started || G.uiOpen === 'menu') return; // 04.10.3: the swamp does not pull the player under while the menu is up
   if (bog) {
     if (!G.swampIn) { G.swampIn = 1; G.sinkGrace = 0.8; UI.toast(T('swampWarn'), 'red'); }
     G.sinkGrace = Math.max(0, (G.sinkGrace || 0) - dt);
@@ -7348,7 +7447,8 @@ function killEnemy(e, dirx, src) {
 }
 function dropItem(id, n, x, y) { const e = { kind: 'drop', key: null, item: id, n, x, y, age: 0, alpha: 1, ph: Math.random() * 6 }; G.ents.push(e); let k = 0; while (solidAt(e.x, e.y) && k++ < 12) { e.x += (Math.random() - 0.5) * 16; e.y += (Math.random() - 0.5) * 16; } return e; }
 function hurtPlayer(dmg, src) {
-  if (G.dead || G.invuln > 0) return; const ar = G.armor ? ITEMS[G.armor].armor : 0; dmg = Math.max(1, Math.round(dmg * (1 - ar)));
+  if (G.dead || G.invuln > 0 || !G.started || G.uiOpen === 'menu') return; // 04.10.3: no damage outside active play
+  const ar = G.armor ? ITEMS[G.armor].armor : 0; dmg = Math.max(1, Math.round(dmg * (1 - ar)));
   if (G.godMode) dmg = Math.min(dmg, Math.max(0, G.hp - 30)); G.hp = Math.max(0, G.hp - dmg); G.hurtT = 0; G.redT = 0.35; G.shake = 0.2; ev('hurt');
   G.floats.push({ x: G.player.x, y: G.player.y - 34, txt: '-' + dmg, col: '#ff5a4a', life: 0.9 }); G.fishing = null;
   if (G.hp <= 0) playerDie();
@@ -8545,10 +8645,15 @@ function updateSurvival(dt) {
   G.hurtT += dt; // no automatic HP regen: health comes back from medkits, bandages and food only
   if (G.invuln > 0) G.invuln -= dt; if (G.adCd > 0) G.adCd -= dt;
 }
+function inMenu() { const m = document.getElementById('menu'); return !G.started || G.uiOpen === 'menu' || !!(m && m.classList.contains('open')); }
 function playerDie() {
-  if (G.dead) return; G.dead = true; const p = G.player; p.dead = true; p.deadT = 0; G.fishing = null; ev('die', p.x, p.y, { key: 'player' }); UI.closeDialog();
+  if (G.dead) return;
+  // 04.10.3: nothing kills the player while the main menu is up. A save loaded dead still counts as dead,
+  // so Continue brings the death screen back; it is never shown over the menu.
+  if (inMenu()) { if (G.hp <= 0 && G._loadedDead) { G.dead = true; if (G.player) G.player.dead = true; } return; }
+  G.dead = true; const p = G.player; p.dead = true; p.deadT = 0; G.fishing = null; ev('die', p.x, p.y, { key: 'player' }); UI.closeDialog();
   G._deathTok = (G._deathTok || 0) + 1; const tok = G._deathTok;
-  setTimeout0(1.4, () => { if (G.dead && G._deathTok === tok) UI.deathScreen(); }); saveSoon();
+  setTimeout0(1.4, () => { if (G.dead && G._deathTok === tok && !inMenu()) UI.deathScreen(); }); saveSoon();
 }
 const REVIVE_COIN_COST = 300;
 function applyRevive() {
@@ -8733,7 +8838,7 @@ function applySave(s) {
   if (s.music !== undefined && typeof UI !== 'undefined') { UI.musicOn = !!s.music; try { localStorage.setItem('ds_music', UI.musicOn ? '1' : '0'); } catch (e) {} if (typeof applyAudioState === 'function') applyAudioState(); }
   // old saves keep their inventory, coins and stash; do not inject the new empty start or the starter bat
   G.scene = WORLD; G.ents = []; G.player = spawnEnt({ key: 'player', x: s.pos[0], y: s.pos[1], kind: 'player', dir: 'down', attackT: 0 });
-  if (s.dead || G.hp <= 0) { G.hp = 1; setTimeout0(0.5, () => { G.hp = 0; playerDie(); }); }
+  if (s.dead || G.hp <= 0) { G.hp = 1; G._loadedDead = true; setTimeout0(0.5, () => { G.hp = 0; playerDie(); G._loadedDead = false; }); } // 04.10.3: a save loaded dead stays dead even while the menu is up
   G.camSnap = 1; G.camInit = undefined; if (typeof mapResetThumbs === 'function') mapResetThumbs(); if (!(G.explored instanceof Set)) G.explored = unpackExplored(s.ex); preloadChunks(true);
   // never load inside a wall (the world generator could have changed between versions)
   const p = G.player; for (let k = 0; k < 60 && !boxFree(p.x, p.y); k++) { p.x += (Math.random() - 0.5) * 30; p.y += (Math.random() - 0.5) * 30; }
@@ -8788,7 +8893,7 @@ function update(dt, inp) {
   for (const f of sceneFires()) { const d = Math.hypot(p.x - f.x, p.y - f.y), k = clamp(1 - d / 340, 0, 1) * (f.barrel ? 0.6 : 1); if (k > fire) { fire = k; fpan = clamp((f.x - p.x) / 300, -1, 1); } }
   if (G.scene === WORLD && G.frame % 15 === 0) { let wd = 1e9, wx = 0; for (let a = 0; a < 8; a++) for (const r of [60, 140, 240]) { const x = p.x + Math.cos(a / 8 * TAU) * r, y = p.y + Math.sin(a / 8 * TAU) * r; if (worldWater(x, y) && r < wd) { wd = r; wx = x; } } G._wat = wd < 1e9 ? [clamp(1 - wd / 260, 0, 1), clamp((wx - p.x) / 300, -1, 1)] : [0, 0]; }
   if (G.scene === WORLD && G._wat) { water = G._wat[0]; wpan = G._wat[1]; }
-  G.amb = { fire, firePan: fpan, water, waterPan: wpan, night: G.scene.kind === 'cave' ? 1 : nightK(), inside: G.scene !== WORLD ? 1 : 0, barrel: 0, rain: AMB.wx.rain, wind: AMB.wind.s };
+  G.amb = { fire, firePan: fpan, water, waterPan: wpan, night: G.scene.kind === 'cave' ? 1 : nightK(), inside: G.scene !== WORLD || (typeof PGHomes !== 'undefined' && G.player && PGHomes.at(G.player.x, G.player.y, 0) && PGHomes.roofed(PGHomes.at(G.player.x, G.player.y, 0))) ? 1 : 0, barrel: 0, rain: AMB.wx.rain, wind: AMB.wind.s };
   if (Math.random() < dt / 14 && G.scene === WORLD) ev(Math.random() < 0.5 ? 'owl' : 'howl', p.x + (Math.random() - 0.5) * 900, p.y - 300);
   if (G.scene.kind === 'cave' && Math.random() < dt / 9) ev('cavewind', p.x, p.y);
 }
@@ -9797,7 +9902,7 @@ const KIT = {
 </script>
 <script>
 'use strict';
-const GAME_VER = '4.10.2';
+const GAME_VER = '4.10.3';
 // ===== DOM UI: HUD, objectives, compass, hotbar, inventory, journal, trader, bestiary, settings, menu, welcome, death screen =====
 const SVG = { food: ico('meat'), play2: ico('tv'), shield: ico('shield', 'shield'), bag: ico('bag'), book: ico('book'), skull: ico('skull'), gear: ico('gear'), sndOn: ico('sndOn'), sndOff: ico('sndOff'), pause: ico('pause'), play: ico('play'),
   heart: ico('heart'), coin: ico('coin', 'coin'), ammo: ico('ammo', 'ammo'), trash: ico('trash'), signal: ico('signal'), sword: ico('knife'), moon: ico('moon'), sun: ico('sun'), hand: ico('hand'), star: ico('star'), close: ico('close'), map: ico('map'), skill: ico('skill'), wheel: ico('wheel') };
@@ -9974,9 +10079,10 @@ const UI = {
   setLang(l) { LANG = l; try { localStorage.setItem('ds_lang', l); } catch (e) {} ev('click'); UI.applyLang(); },
   setMute(m) { UI.muted = m; try { localStorage.setItem('ds_mute', m ? '1' : '0'); } catch (e) {} applyAudioState(); const ic = m ? SVG.sndOff : SVG.sndOn; UI.$('#b-snd').innerHTML = ic; UI.$('#mn-snd').innerHTML = ic; if (G.uiOpen === 'settings') UI.renderSettings(); },
   setMusic(m) { UI.musicOn = !!m; try { localStorage.setItem('ds_music', UI.musicOn ? '1' : '0'); } catch (e) {} applyAudioState(); if (typeof saveSoon === 'function') saveSoon(); if (G.uiOpen === 'settings') UI.renderSettings(); },
-  openMenu() { G.uiOpen = 'menu'; G.started = false; UI.$('#menu').classList.add('open'); document.body.classList.add('hud-off'); UI.$('#mn-start').textContent = G.everStarted ? T('cont') : T('start');
+  openMenu() { G._deathTok = (G._deathTok || 0) + 1; UI.$('#death').classList.remove('open'); if (G.uiOpen === 'death') G.uiOpen = null; G.redT = 0; G.shake = 0; // 04.10.3: a pending death screen never opens over the menu
+    G.uiOpen = 'menu'; G.started = false; UI.$('#menu').classList.add('open'); document.body.classList.add('hud-off'); UI.$('#mn-start').textContent = G.everStarted ? T('cont') : T('start');
     UI.$('#menu .mstat').innerHTML = G.killsTotal ? `${SVG.skull}<span>${T('kills')}: <b>${G.killsTotal}</b></span>` : ''; PLATFORM.gameplayStop(); },
-  startGame() { unlockAudio(); ev('click'); UI.$('#menu').classList.remove('open'); document.body.classList.remove('hud-off'); G.uiOpen = null; G.camOverride = null; G.camSnap = 1; const first = !G.everStarted; G.everStarted = true; G.started = true; PLATFORM.gameplayStart(); if (first) setTimeout0(0.3, () => { if (G.uiOpen === 'gender') return; UI.welcome(); }); saveSoon(); },
+  startGame() { unlockAudio(); ev('click'); UI.$('#menu').classList.remove('open'); document.body.classList.remove('hud-off'); G.uiOpen = null; G.camOverride = null; G.camSnap = 1; if (G.dead) setTimeout0(0.3, () => { if (G.dead && G.started) UI.deathScreen(); }); const first = !G.everStarted; G.everStarted = true; G.started = true; PLATFORM.gameplayStart(); if (first) setTimeout0(0.3, () => { if (G.uiOpen === 'gender') return; UI.welcome(); }); saveSoon(); },
   welcome() { UI.openModal('welcome'); ev('paper'); },
   syncChrome() { const open = !!(G.uiOpen && G.uiOpen !== 'menu'); document.body.classList.toggle('panel-open', open); document.body.classList.toggle('dialog-open', !!G.dialog); UI.measureHud(); },
   openModal(name) { UI.root.querySelectorAll('.modal').forEach(m => m.classList.remove('open')); const m = UI.$('#m-' + name); if (!m) return; m.classList.add('open'); G.uiOpen = name; UI.renderPanel(name); if (typeof PLATFORM !== 'undefined') PLATFORM.gameplayStop(); UI.syncChrome(); if (typeof applyAudioState === 'function') applyAudioState(); },
@@ -10016,7 +10122,7 @@ const UI = {
     const fd = Math.round(G.food); if (UI._fd !== fd) { UI._fd = fd; const fb = $('.food .bar i'); fb.style.width = fd + '%'; $('.food').classList.toggle('low', fd < 20); }
     const stEl = $('.hp.stam'); if (stEl) { const sm = Math.max(0, Math.min(100, G.stam == null ? 100 : G.stam)); const si = stEl.querySelector('.bar i'); if (si) si.style.width = sm + '%'; stEl.classList.toggle('lock', !!G.stamLock); stEl.classList.toggle('low', sm < 25); }
     // location name
-    if (G.frame % 20 === 0) { const p = G.player; let loc; if (G.scene !== WORLD) loc = G.scene.kind === 'cave' ? T('caveName') : (G.scene.kind === 'lab' ? T('labName') : ((G.scene.b && G.scene.b.village ? NM({ ru: G.scene.b.village.name[0], en: G.scene.b.village.name[1] }) + ' · ' : '') + T('house'))); else { const v = villagesNear(p.x, p.y, 0)[0]; loc = v ? T('village') + ' ' + NM({ ru: v.name[0], en: v.name[1] }) : T(biomeName(p.x, p.y) === 'rocky' ? 'wild' : biomeName(p.x, p.y)); } if (loc !== UI._loc) { UI._loc = loc; $('#obj .loc').textContent = loc; } }
+    if (G.frame % 20 === 0) { const p = G.player; let loc; if (G.scene !== WORLD) loc = G.scene.kind === 'cave' ? T('caveName') : (G.scene.kind === 'lab' ? T('labName') : ((G.scene.b && G.scene.b.village ? NM({ ru: G.scene.b.village.name[0], en: G.scene.b.village.name[1] }) + ' · ' : '') + T('house'))); else { const hb = typeof PGHomes !== 'undefined' && PGHomes.at(p.x, p.y, 1); if (hb) loc = hb.role === 'home' ? T('homeName') : ((hb.village ? NM({ ru: hb.village.name[0], en: hb.village.name[1] }) + ' · ' : '') + T('house')); else { const v = villagesNear(p.x, p.y, 0)[0]; loc = v ? T('village') + ' ' + NM({ ru: v.name[0], en: v.name[1] }) : T(biomeName(p.x, p.y) === 'rocky' ? 'wild' : biomeName(p.x, p.y)); } } if (loc !== UI._loc) { UI._loc = loc; $('#obj .loc').textContent = loc; } }
     // boss bar
     const boss = G.ents.find(e => e.key === 'boss' && !e.dead); const show = !!boss && Math.hypot(boss.x - G.player.x, boss.y - G.player.y) < 260; const bb = $('#bossbar'); if (show !== UI._bs) { UI._bs = show; bb.style.display = show ? 'block' : 'none'; $('#bossbar .nm').textContent = T('boss') + ' · ' + NM({ ru: CHARS.boss.name[0], en: CHARS.boss.name[1] }).replace(/^Босс: |^Boss: /, ''); } if (show) $('#bossbar .bb i').style.width = (boss.hp / boss.maxHp * 100) + '%';
     for (const d of [...$('#toasts').children]) { if (G.t > d._exp) d.classList.add('out'); if (G.t > d._exp + 0.45) d.remove(); }
@@ -10151,7 +10257,7 @@ const UI = {
     b.style.display = hc ? 'none' : '';
     const sm = b.querySelector('small'); if (sm) sm.textContent = ok || hc ? '' : T('reviveCoinNeed');
   },
-  deathScreen() { UI.closePanel(); const d = UI.$('#death'); d.classList.add('open'); G.uiOpen = 'death'; d.querySelector('.dstat').innerHTML = `${ico('sun')} ${T('day')} ${G.day} &nbsp;${ico('skull')} ${G.kills} &nbsp;${SVG.coin}${G.coins}`; UI.syncReviveCoin(); PLATFORM.gameplayStop(); UI.syncChrome(); },
+  deathScreen() { if (!G.started || G.uiOpen === 'menu' || UI.$('#menu').classList.contains('open')) return; UI.closePanel(); const d = UI.$('#death'); d.classList.add('open'); G.uiOpen = 'death'; d.querySelector('.dstat').innerHTML = `${ico('sun')} ${T('day')} ${G.day} &nbsp;${ico('skull')} ${G.kills} &nbsp;${SVG.coin}${G.coins}`; UI.syncReviveCoin(); PLATFORM.gameplayStop(); UI.syncChrome(); },
   hideDeath() { UI.$('#death').classList.remove('open'); if (G.uiOpen === 'death') G.uiOpen = null; PLATFORM.gameplayStart(); UI.syncChrome(); },
   // ---------- bestiary ----------
   renderBestiary() { const b = UI.$('#best .pbody'); UI.root.querySelectorAll('[data-bt]').forEach(t => t.classList.toggle('on', t.dataset.bt === UI.btab));
@@ -30207,7 +30313,7 @@ const DR18 = (function () {
     blastFx(e.x, e.y + 2, e.y + 2, 54, true);
     hurtAround(e.x, e.y, e);
     // exactly 90 % of the max health: armour, the night and difficulty multipliers of hurtPlayer don't apply (two drones can kill)
-    if (!G.dead && !(G.invuln > 0)) {
+    if (!G.dead && !(G.invuln > 0) && G.started && G.uiOpen !== 'menu') { // 04.10.3: no drone damage outside active play
       let dmg = Math.max(1, Math.round(G.maxHp * 0.9)); if (G.godMode) dmg = Math.min(dmg, Math.max(0, G.hp - 30));
       G.hp = Math.max(0, G.hp - dmg); G.hurtT = 0; G.redT = 0.5; G.shake = Math.max(G.shake || 0, 0.6); ev('hurt'); G.fishing = null;
       G.floats.push({ x: G.player.x, y: G.player.y - 34, txt: '-' + dmg, col: '#ff5a4a', life: 1.1 });
@@ -31882,7 +31988,6 @@ const PGGraphics = (() => {
     uniform mediump vec3 quality;
     uniform float night,rain,mist,flash,inside,snow,gold,star,expo,shOn;
     uniform mediump vec3 portalEye,opening;
-    uniform highp vec3 cutLo,cutHi; uniform highp vec4 cutOwn; uniform mediump float cut;
     uniform vec3 zen,mid,hor,glow,key,skyAmb,gndAmb,extra;
     uniform vec3 sunD,moonD,lightD;
     uniform highp vec3 shX,shY;
@@ -32030,20 +32135,6 @@ const PGGraphics = (() => {
           beyond=abs(hit.x)<=opening.x && hit.y>=-.12 && hit.y<=opening.y;
         }
         if(beyond!=(opening.z>0.0))discard;
-      }
-      // 04.10.2: a house with missing walls. The eye ray is tested against the box between its wall planes (relative to the eye).
-      // -1 the world seen from the room, 1 the world around the house, 2 the room seen from outside, 3 the world seen straight through.
-      if(cut!=0.0){
-        highp vec2 q=vec2(abs(rel.x)<1e-4?1e-4:rel.x,abs(rel.y)<1e-4?1e-4:rel.y),a=cutLo.xy/q,b=cutHi.xy/q;
-        highp float t0=max(max(min(a.x,b.x),min(a.y,b.y)),0.0),t1=min(max(a.x,b.x),max(a.y,b.y));
-        if(cut<0.0){if(t1>=1.0)discard;
-          // The outside walls, eaves and rafter ends of the house one stands in: its own room shows them already.
-          if(rel.z>cutLo.z&&all(greaterThan(rel.xy,cutOwn.xy))&&all(lessThan(rel.xy,cutOwn.zw)))discard;}
-        else{
-          highp float hz=rel.z*t0;
-          bool into=t0<t1&&t0<1.0&&hz>=cutLo.z&&hz<=cutHi.z;
-          if(cut<1.5?into:cut<2.5?!into:!(into&&t1<1.0))discard;
-        }
       }
       #endif
       float range=quality.x*(1.-.55*mist);
@@ -32466,7 +32557,7 @@ const PGGraphics = (() => {
         for(const [d,l] of near){if(n>3||world&&dark<.02&&air.gold<.05)break;add(l.x,l.y+(world?3:0),PGSpace.ground(l.x,l.y)+20,(tier===2?1.15:.85)*(.95+.05*Math.sin(G.t*8+l.x))*(world?Math.max(dark,air.gold*.45):.55)*(1-smoothstep(250,330,d)))}
       }
       put('4fv','lamps',L);put('3f','extra',0,0,0);
-      put('3f','opening',0,0,0);put('1f','cut',0);doorway=false;put('1f','inside',0);
+      put('3f','opening',0,0,0);doorway=false;put('1f','inside',0);
       gl.viewport(0,0,gl.drawingBufferWidth,gl.drawingBufferHeight);
       gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
       view(cam.eye,cam.yaw,cam.pitch,ratio,Math.min(1.56,1.95*ratio));
@@ -32484,7 +32575,7 @@ const PGGraphics = (() => {
       gl.depthMask(false);gl.depthRange(1,1);draw(sky,3);gl.depthRange(0,.99);gl.depthMask(true);
     }
     function scene(S){
-      put('1f','inside',S===WORLD?0:S.kind==='house'?1:S.kind==='cave'?3:2);
+      put('1f','inside',S===WORLD?(typeof PGHomes!=='undefined'&&G.player&&(()=>{const b=PGHomes.at(G.player.x,G.player.y,0);return b&&PGHomes.roofed(b)})()?1:0):S.kind==='house'?1:S.kind==='cave'?3:2);
     }
     // Clip by the ray through the opening, never by an entire wall plane.
     // A coplanar eye and a missing stencil attachment use the identical path.
@@ -32522,14 +32613,7 @@ const PGGraphics = (() => {
         view(cam.eye,cam.yaw,cam.pitch,ratio,lens);
       }
     }
-    // Clip box of a damaged house, see the shader. far: draw behind everything that comes later.
-    function hollow(mode,lo,hi,own){
-      if(own)put('4f','cutOwn',own[0],own[1],own[2],own[3]);
-      put('1f','cut',mode);if(mode){put('3f','cutLo',lo[0],lo[1],lo[2]);put('3f','cutHi',hi[0],hi[1],hi[2])}
-      doorway=mode!==0;
-      if(mode===3)gl.depthRange(.995,.9999);else gl.depthRange(0,.99);
-    }
-    return {hollow,trim,buffer,texture,draw,scenery,backdrop,stream,image,view,begin,gl,portal,scene,threshold,shadows,flare,get air(){return air}};
+    return {trim,buffer,texture,draw,scenery,backdrop,stream,image,view,begin,gl,portal,scene,threshold,shadows,flare,get air(){return air}};
   }
   return {device,heavens};
 })();
@@ -34596,6 +34680,11 @@ void main(){
       if(due())yield;
       const part=PGDamage.object(o);if(part)parts.push(part);m.tag(part?part.id:null);
       const {x,y,spr:s}=o,r=hsh(x,y,17);
+      if(o.pgHome){ // 04.10.3: house furniture stands in the world, at the floor of its house
+        const start=m.data.length;PGRooms.furniture(m,o,null);const z=H(x,y);
+        for(let i=start;i<m.data.length;i+=8)m.data[i+2]+=z;
+        m.tag(null);continue;
+      }
       if(o.fq&&o.k==='bld'){factory(m,o);continue}
       if(!s||o.k==='bld'||s===ENV.firepit||o.fq&&o.sd&&o.cid||o.portal&&s===ENV.labPortal)continue;
       if(o.k==='tuft'){
@@ -36527,7 +36616,7 @@ const PGRooms=(()=>{
     return {S,parts,revision:PGDamage.revision(),n:S.objs.length,mesh:gpu.buffer(m.data),floor:gpu.buffer(floor.data),tex:gpu.texture(cv,false,!!cave)};
   }
   function release(b,gl){gl.deleteBuffer(b.mesh.id);gl.deleteBuffer(b.floor.id);gl.deleteTexture(b.tex)}
-  return {bake,release};
+  return {bake,release,furniture};
 })();
 </script>
 <script>
@@ -36573,8 +36662,7 @@ const PGStructure=(()=>{
       if(t.s<2)rect(b.x+t.a,b.y+(t.s?0:b.h-4),w,4,1,t.id);
       else rect(b.x+(t.s===2?0:b.w-4),b.y+t.a,4,w,1,t.id);
     }
-    // Keep legacy navigation outside a sealed building until a breach exists.
-    rect(b.x+4,b.y+4,b.w-8,b.h-8,1,'core:'+b.id);
+    // 04.10.3: the inside of a house is part of the world, so nothing fills it.
   }
   function insideGrid(S,rect){
     const b=S.b;
@@ -36904,9 +36992,9 @@ const PGDamage=(()=>{
   }
   function chunk(c){
     c.trees=c.trees.filter(o=>!gone(treeKey(o)));
-    c.objs=c.objs.filter(o=>!o.spr||!gone(key(o.x,o.y,o,o.spr)));
-    c.fires=c.fires.filter(o=>!o.barrel||!gone('O'+xy(o.x,o.y+14)));
-    c.lights=c.lights.filter(o=>!(o.lamp?[8,12]:o.fire?[14,16]:[]).some(d=>gone('O'+xy(o.x,o.y+d))));
+    c.objs=c.objs.filter(o=>!o.spr||!gone(o.pgKey||key(o.x,o.y,o,o.spr)));
+    c.fires=c.fires.filter(o=>o.pgHome?true:!o.barrel||!gone('O'+xy(o.x,o.y+14)));
+    c.lights=c.lights.filter(o=>o.pgHome?!(o.pgStove&&gone(o.pgStove)):!(o.lamp?[8,12]:o.fire?[14,16]:[]).some(d=>gone('O'+xy(o.x,o.y+d))));
     release(c);
   }
   function room(S){
@@ -36916,11 +37004,12 @@ const PGDamage=(()=>{
   function object(o,S){
     const s=o.spr,inside=!!S;
     let {x,y}=o,w=12,d=10,h=12,hp=12,kind='wood';
-    const id=inside?indoorKey(S,o):o.k==='tree'?treeKey(o):key(x,y,o,s);
-    if(inside){
-      if(o.k==='decal'||!o.rect||o.chestId||S.kind!=='house')return;
+    const id=inside?indoorKey(S,o):o.pgKey?o.pgKey:o.k==='tree'?treeKey(o):key(x,y,o,s);
+    if(inside||o.pgHome){
+      const home=inside?S.kind==='house':true,list=inside?S.inter:o.pgB?PGHomes.layout(o.pgB).inter:[];
+      if(o.k==='decal'||!o.rect||o.chestId||!home)return;
       if([ENV.bed,ENV.workbench,ENV.chest,ENV.stall,ENV.counter,ENV.stove].includes(s))return;
-      if(S.inter.some(i=>i.k==='loot'&&Math.abs(i.x-x)<9&&Math.abs(i.y-y)<30))return;
+      if(list.some(i=>i.k==='loot'&&Math.abs(i.x-x)<9&&Math.abs(i.y-y)<30))return;
       const [a,b,u,v]=o.rect;x+=a+u/2;y+=b+v/2;w=u;d=v;
       h=s===ENV.shelf||s===ENV.wardrobe?29:s===ENV.chair?17:s===ENV.table?14:12;
       hp=w>23?18:12;kind='furniture';
@@ -36937,7 +37026,7 @@ const PGDamage=(()=>{
     else if([ENV.barrel,ENV.barrelRed,ENV.barrelFire].includes(s)){hp=18;kind='metal';h=14}
     else if(ENV.junk&&Object.values(ENV.junk).includes(s)){kind='metal';w=14;h=10}
     else return;
-    return {id,x,y,z:(inside?0:PGSpace.height(o.x,o.y))+h/2,w,d,h,kind,hp,o};
+    return {id,x,y,z:(inside?0:o.pgHome?PGSpace.ground(o.x,o.y):PGSpace.height(o.x,o.y))+h/2,w,d,h,kind,hp,o};
   }
   function build(b){
     const r=buildRect(b),w=r.x1-r.x0,d=r.y1-r.y0;
@@ -37373,7 +37462,7 @@ const PGDoors=(()=>{
     return d.inside&&d.kind!=='lab'&&d.kind!=='factory'&&y<=0&&x>=-11&&Math.hypot(x+7.94,y)<18.4;
   }
   function room(d){
-    if(d.kind==='house')return PGPlay.preview({b:d.b});
+    if(d.kind==='house')return null; // 04.10.3: the inside of a house is the world itself
     const state=states.get(d.id);
     if(!state||(!state.open&&angle(d)<=.001))return null;
     if(!state.room)state.room=d.kind==='factory'?buildHouse(d.b):d.kind==='cave'?buildCave(d.site):buildAlienLab(G.alienStory&&G.alienStory.labState);
@@ -37474,10 +37563,20 @@ const PGDoors=(()=>{
     const S=h.S;if(p.x>8&&p.x<S.w-8&&p.y>42&&p.y<S.h-8)return null;
     return {d:PGStructure.gap(gapBay,S),scene:G.scene,to:PGStructure.through(b,S,p.x,p.y,false),x:0,y:0};
   }
+  // Solid samples inside the doorway itself belong to the closed leaf; anything solid beside it is a wall or furniture.
+  function doorwayFree(d,x,y){
+    const b=d.b;if(!b)return true;
+    for(const [ox,oy] of [[-4,-2],[4,-2],[-4,2],[4,2],[0,-2],[0,2]]){
+      const sx=x+ox,sy=y+oy;
+      if(!solidAt(sx,sy))continue;
+      if(Math.abs(sx-d.x)>8.2||sy<b.y+b.h-6.5||sy>b.y+b.h+4.5)return false;
+    }
+    return true;
+  }
   function moveStep(e,dx,dy){
     if(e!==G.player||!enabled()||G.mount||BM.on||G.dead||G.uiOpen||G.dialog)return rawMove(e,dx,dy);
     if(e===G.player&&crossing&&crossing.scene===G.scene)return 0;
-    const gap=PGStructure.breach(e,8,dx,dy);
+    const gap=null; // 04.10.3: a broken house wall is an opening in the world, nothing to cross between scenes
     if(gap){
       const {nx,ny}=gap,sign=gap.inside?-1:1;
       const depth=((e.x-gap.x)*nx+(e.y-gap.y)*ny)*sign;
@@ -37516,10 +37615,11 @@ const PGDoors=(()=>{
     if(prev<-.01){
       // A delayed post-step (dialog or quest) must not leave an orphaned crossing.
       if(prev>=-6.3&&Math.abs(e.x-d.x)<=4.85&&angle(d)>.95){
-        crossing={d,scene:G.scene,x:e.x-d.x,y:e.y-d.y};
-        return 0;
+        if(d.kind!=='house'){crossing={d,scene:G.scene,x:e.x-d.x,y:e.y-d.y};
+        return 0;}
       }
-      return rawMove(e,dx,dy);
+      if(d.kind!=='house')return rawMove(e,dx,dy);
+      // 04.10.3: inside the open doorway of a house the leaf's cells are still marked solid; walk through them.
     }
     const pass=angle(d)>.95;
     const valid=(x,y)=>{
@@ -37528,7 +37628,7 @@ const PGDoors=(()=>{
         const inLeaf=(u,v)=>Math.abs(u-d.x+7.94)<2.85&&v<d.y-1&&v>d.y-17.7;
         if(inLeaf(x,y)&&!inLeaf(e.x,e.y))return false;
       }
-      if(lateral<=4.85&&pass&&depth<=6.3&&depth>=-6.3)return true;
+      if(lateral<=4.85&&pass&&depth<=6.3&&depth>=(d.kind==='house'?-26:-6.3))return d.kind!=='house'||doorwayFree(d,x,y);
       if(depth<3.45&&lateral<12.2)return false;
       if(d.inside&&depth<3.45&&d.kind!=='house')return false;
       return rawFree(x,y);
@@ -37537,7 +37637,7 @@ const PGDoors=(()=>{
     for(const factor of [1,.5,.25])if(valid(e.x+dx*factor,e.y)){e.x+=dx*factor;break}
     for(const factor of [1,.5,.25])if(valid(e.x,e.y+dy*factor)){e.y+=dy*factor;break}
     if(pass&&dy*sign<0&&(e.y-d.y)*sign<=0&&Math.abs(e.x-d.x)<=4.85){
-      crossing={d,scene:G.scene,x:e.x-d.x,y:e.y-d.y};
+      if(d.kind!=='house')crossing={d,scene:G.scene,x:e.x-d.x,y:e.y-d.y};
     }
     return Math.abs(e.x-ox)+Math.abs(e.y-oy);
   };
@@ -37547,9 +37647,10 @@ const PGDoors=(()=>{
     try{return fn()}finally{travel=null}
   }
   function walk(){
-    const a=crossing||!G.dead&&!G.mount&&PGDamage.hasGaps()&&stray(G.player);crossing=null;
+    const a=crossing;crossing=null; // 04.10.3: nobody is moved between a house and a room any more
     if(!a||a.scene!==G.scene||G.dead||G.mount)return false;
     const {d,x,y}=a,p=G.player;
+    if(d.kind==='house')return false; // 04.10.3: the doorway leads straight into the house in the world
     let dst;
     if(!d.inside){
       const s=room(d);if(!s)return false;
@@ -37586,7 +37687,7 @@ const PGDoors=(()=>{
   }
   function base(d){return d.inside?0:d.bay?PGSpace.base(d.b):PGSpace.height(d.x,d.y)}
   function opening(p){
-    const d=G.scene===WORLD?near(p):inner(G.scene),gap=G.scene===WORLD?PGStructure.breach(p,62):null; // 04.10.0: indoors the doorway portal stays on the door
+    const d=G.scene===WORLD?near(p):inner(G.scene),gap=null;
     if(!gap)return d;
     if(!d||angle(d)<=.001)return gap;
     const cost=q=>Math.hypot(p.x-q.x,p.y-q.y)-(q.half||8);
@@ -38069,20 +38170,13 @@ const PG3D = (()=>{
       const d=Math.max(0,Math.hypot(dx,dy)-c.r);return d>far?-1:d;
     }
     const gate=PGDoors.opening(p);
-    // 04.10.2: a damaged house is drawn through its wall planes as a whole: any number of missing sections, any side.
-    let hole=cam.menu?null:PGStructure.hollow(p);
-    if(hole&&out&&gate&&gate.b!==hole.b&&PGDoors.angle(gate)>.001&&Math.hypot(gate.x-p.x,gate.y-p.y)<hole.d)hole=null;
-    if(hole){
-      const {b}=hole,S0=hole.S||PGPlay.preview({b}),to=PGStructure.through(b,S0,x,y,out),z0=PGSpace.base(b),eye=[to.x,to.y,cam.eye[2]+(out?-z0:z0)];
-      const lo=out?[b.x+1-x,b.y+1-y,z0-.12-cam.eye[2]]:[10-x,44-y,z0+.35-eye[2]],hi=out?[b.x+b.w-1-x,b.y+b.h-1-y,z0+35-cam.eye[2]]:[S0.w-10-x,S0.h-10-y,1e4];
-      Object.assign(hole,{S:S0,eye,lo,hi,sides:PGStructure.curves(b,S0).sides});
-    }
-    const through=!hole&&gate&&PGDoors.angle(gate)>.001;
+    // 04.10.3: houses are drawn once, in world space, intact or broken.
+    const through=gate&&PGDoors.angle(gate)>.001;
     const otherRoom=out&&through&&PGDoors.room(gate);
     const dest=!out&&through&&G.worldPos&&(gate.breach?PGStructure.gap(gate.bay,null):PGDoors.outside(G.scene));
     gpu.begin(cam,ratio);
     const field=1/Math.min(1.56,1.95*ratio),spread=Math.cos(cam.pitch)-Math.abs(Math.sin(cam.pitch))*field,wide=spread>.12?ratio*field/spread:1e9,secant=Math.hypot(1,wide);
-    gpu.threshold(gate,cam,otherRoom||dest);
+    gpu.threshold(gate&&gate.kind!=='house'&&!gate.breach?gate:null,cam,otherRoom||dest);
     if(!out)room(G.scene,cam.eye);
     const later=[];
     function landscape(list,ex,ey){
@@ -38175,40 +38269,11 @@ const PG3D = (()=>{
       if(PGQuality.tier&&!cam.body&&!cam.menu&&!G.mount){const own=new PGMesh();PGActors.player(own,p,m,cam.baseZ,cam.eye);casters=dyn.data.concat(own.data)}
       gpu.shadows(casters,batches,p);
       later.sort((a,b)=>a[1]-b[1]); // front to back: hidden pixels are never shaded
-      if(hole){
-        // Open on two sides: what lies behind the house shows wherever the room does not cover it.
-        if(hole.sides>1){gpu.hollow(3,hole.lo,hole.hi);landscape(later,x,y)}
-        gpu.hollow(1,hole.lo,hole.hi);
-      }
       landscape(later,x,y);
     }
     gpu.stream(dyn.data);
     for(const [source,mesh] of cards)gpu.stream(mesh.data,gpu.image(source));
-    if(hole&&out){
-      const w=Math.min(1.56,1.95*ratio);
-      gpu.hollow(2,hole.lo,hole.hi);gpu.view(hole.eye,cam.yaw,cam.pitch,ratio,w);
-      room(hole.S,hole.eye,hole.S.spawns);
-      gpu.scene(WORLD);gpu.hollow(0);gpu.view(cam.eye,cam.yaw,cam.pitch,ratio,w);
-    }else if(hole){
-      const w=Math.min(1.56,1.95*ratio),[wx,wy]=hole.eye;
-      for(let j=Math.floor((wy-90)/CS);j<=Math.floor((wy+90)/CS);j++)for(let i=Math.floor((wx-90)/CS);i<=Math.floor((wx+90)/CS);i++)if(!getChunk(i,j))ensureChunk(i,j);
-      const list=nearby({x:wx,y:wy},true).sort((a,b)=>a[1]-b[1]);
-      gpu.scene(WORLD);{const b=hole.b,e=5;gpu.hollow(-1,hole.lo,hole.hi,[b.x-e-wx,b.y-e-wy,b.x+b.w+e-wx,b.y+b.h+e-wy])}gpu.view(hole.eye,cam.yaw,cam.pitch,ratio,w);
-      landscape(list,wx,wy);
-      const outside=new PGMesh(),light=new PGMesh();
-      for(const [bb] of list){
-        for(const f of bb.c.fires)if(Math.hypot(f.x-wx,f.y-wy)<145)camp(outside,light,f,false,m.yaw,cam.pitch,Math.hypot(f.x-wx,f.y-wy));
-        for(const it of bb.c.inter){const other=PGDoors.outer(it);if(other&&other.b!==hole.b&&Math.hypot(it.x-wx,it.y-wy)<300)PGDoors.paint(outside,other)}
-      }
-      for(const e of G.worldEnts||[]){
-        const dist=Math.hypot(e.x-wx,e.y-wy);
-        if(e!==p&&dist<q.actor)PGCast.actor(outside,e,S.height(e.x,e.y),dist,m.yaw,hole.eye);
-      }
-      gpu.stream(outside.data);gpu.stream(light.data,null,true);
-      gpu.hollow(0);gpu.view(cam.eye,cam.yaw,cam.pitch,ratio,w); // the sky below fills the rest
-    }
     gpu.backdrop(cam);
-    if(hole&&!out)gpu.scene(G.scene);
     gpu.stream(fx.data,null,'veil');
     gpu.stream(glow.data,null,true);
     if(out){
@@ -38216,7 +38281,7 @@ const PG3D = (()=>{
       if(s){
         const to=gate.breach?PGStructure.gap(gate.bay,s):PGDoors.inner(s);
         gpu.portal(cam,ratio,[gate.x,gate.y,PGDoors.base(gate)],[to.x,to.y,0],1,eye=>room(s,eye,s.spawns));
-      }else if(indoor&&!hole){PGRooms.release(indoor,gpu.gl);indoor=null}
+      }else if(indoor){PGRooms.release(indoor,gpu.gl);indoor=null}
     }else if(dest){
       const wx=dest.x,wy=dest.y;
       // A garden upgrade may evict the exterior while the player is indoors.
@@ -39023,7 +39088,8 @@ const PGLife=(()=>{
   function draw({dyn,glow,fx,card,cam,yaw,visible,batches,p}){
     const out=G.scene===WORLD,night=nightK(),t=G.t,tier=PGQuality.tier,E=cam.eye,rain=AMB.wx.rain||0,pitch=cam.pitch;
     if(out){
-      weather(dyn,fx,cam,yaw);
+      const shelter=typeof PGHomes!=='undefined'&&G.player&&PGHomes.at(G.player.x,G.player.y,0);
+      if(!(shelter&&PGHomes.roofed(shelter)))weather(dyn,fx,cam,yaw);
       if(!((AMB.wx.snow||0)>.4))leaves(dyn,cam,p,batches);
       for(const [b,d] of batches){
         const c=b.c;if(!visible(c.x+CS/2,c.y+CS/2,CS*.71+130))continue;
