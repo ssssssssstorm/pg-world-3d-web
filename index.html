@@ -5838,7 +5838,14 @@ const G = {
 };
 const RECORD = /[?&]record/.test(location.search), DEMO = /[?&]demo/.test(location.search) || RECORD;
 function ev(name, x, y, o) { // sound event (pan/volume from position)
-  const c = G.cam; let pan = 0, vol = 1; if (x !== undefined && c) { const dx = x - (c.x + c.w / 2), dy = y - (c.y + c.h / 2); pan = clamp(dx / (c.w * 0.6), -1, 1); vol = clamp(1 - Math.hypot(dx, dy) / 520, 0, 1); }
+  const c = G.cam, p = G.player, use3D = typeof PG3D !== 'undefined' && PG3D.active() && p;
+  let pan = 0, vol = 1;
+  if (x !== undefined && (use3D || c)) {
+    const cx = use3D ? p.x : (c.x + c.w / 2), cy = use3D ? p.y : (c.y + c.h / 2), cw = (c && c.w > 10) ? c.w : 960;
+    const dx = x - cx, dy = y - cy;
+    pan = Number.isFinite(dx) ? clamp(dx / (cw * 0.6), -1, 1) : 0;
+    vol = Number.isFinite(dx) && Number.isFinite(dy) ? clamp(1 - Math.hypot(dx, dy) / 520, 0, 1) : 1;
+  }
   const e = { name, t: G.t, pan, vol, o: o || {} }; if (G.events.length > 200) G.events.length = 0; G.events.push(e); if (window.SND && !RECORD && !G.adPause) SND.event(e);
 }
 const timers = []; function setTimeout0(d, fn) { timers.push({ t: G.t + d, fn }); }
@@ -7180,12 +7187,16 @@ const PGHomes=(()=>{
       if(q[1]<A.y0)dy=A.y0-q[1];else if(q[3]>A.y1)dy=A.y1-q[3];
       shift(o,dx,dy)};
     const moved=new Map(objs.map(o=>[o,[o.x,o.y]]));
+    // 04.10.5: strict zero-overlap furniture solver with priority & deterministic free-spot search
+    const GAP=2.5;
+    const hitBox=(a,c,g)=>a[0]<c[2]+g&&a[2]+g>c[0]&&a[1]<c[3]+g&&a[3]+g>c[1];
+    const inArea=q=>q[0]>=A.x0-0.01&&q[2]<=A.x1+0.01&&q[1]>=A.y0-0.01&&q[3]<=A.y1+0.01;
     for(let it=0;it<60;it++){
       let busy=false;
       for(const o of solid)clampIn(o);
       for(let i=0;i<solid.length;i++)for(let j=i+1;j<solid.length;j++){
-        const a=box(solid[i]),c=box(solid[j]),gap=1.5;
-        const ox=Math.min(a[2],c[2])-Math.max(a[0],c[0])+gap,oy=Math.min(a[3],c[3])-Math.max(a[1],c[1])+gap;
+        const a=box(solid[i]),c=box(solid[j]);
+        const ox=Math.min(a[2],c[2])-Math.max(a[0],c[0])+GAP,oy=Math.min(a[3],c[3])-Math.max(a[1],c[1])+GAP;
         if(ox<=0||oy<=0)continue;busy=true;
         if(ox<oy){const s=(solid[i].x<=solid[j].x?-1:1)*ox/2;shift(solid[i],s,0);shift(solid[j],-s,0)}
         else{const s=(solid[i].y<=solid[j].y?-1:1)*oy/2;shift(solid[i],0,s);shift(solid[j],0,-s)}
@@ -7198,10 +7209,56 @@ const PGHomes=(()=>{
       if(!busy)break;
     }
     for(const o of solid)clampIn(o);
+    const prio=o=>{
+      const s=o.spr;
+      if(o.chestId||s===ENV.bed||s===ENV.cot||s===ENV.workbench||s===ENV.stall||s===ENV.stove||s===ENV.paper||s===ENV.paper2)return 0;
+      if(inter.some(i=>i.k==='loot'&&Math.hypot(i.x-o.x,i.y-6-o.y)<22))return 0;
+      if(s===ENV.wardrobe||s===ENV.bookcase||s===ENV.shelf||s===ENV.counter||s===ENV.cabinet||s===ENV.gunrack||s===ENV.toolrack||s===ENV.table||s===ENV.sofa||s===ENV.ammoBox||s===ENV.barrelFire)return 1;
+      return 2;
+    };
+    const ordered=solid.map((o,idx)=>({o,p:prio(o),idx})).sort((a,b)=>a.p-b.p||a.idx-b.idx).map(x=>x.o);
+    const placed=[],dropped=new Set();
+    const fits=(o,placedList)=>{
+      const q=box(o);
+      if(!q||!inArea(q)||hitBox(q,lane,0.5))return false;
+      for(const u of placedList)if(hitBox(q,box(u),GAP))return false;
+      return true;
+    };
+    for(const o of ordered){
+      clampIn(o);
+      if(fits(o,placed)){placed.push(o);continue}
+      // Search deterministic grid inside A for the closest non-overlapping spot
+      const ox0=o.x,oy0=o.y,q0=box(o),w=q0[2]-q0[0],h=q0[3]-q0[1];
+      const dx0=q0[0]-o.x,dy0=q0[1]-o.y;
+      const xMin=A.x0-dx0,xMax=A.x1-(dx0+w),yMin=A.y0-dy0,yMax=A.y1-(dy0+h);
+      let best=null,bestD=1e9;
+      if(xMin<=xMax&&yMin<=yMax){
+        const step=3;
+        for(let gy=yMin;gy<=yMax+0.01;gy+=step){
+          const y=Math.min(gy,yMax);
+          for(let gx=xMin;gx<=xMax+0.01;gx+=step){
+            const x=Math.min(gx,xMax);
+            const d=Math.hypot(x-ox0,y-oy0);
+            if(d>=bestD)continue;
+            o.x=x;o.y=y;
+            if(fits(o,placed)){best=[x,y];bestD=d}
+          }
+        }
+      }
+      if(best){o.x=best[0];o.y=best[1];placed.push(o)}
+      else{o.x=ox0;o.y=oy0;dropped.add(o)}
+    }
+    if(dropped.size){
+      for(let i=objs.length-1;i>=0;i--)if(dropped.has(objs[i]))objs.splice(i,1);
+    }
     const delta=p=>{let best=null,bd=34;for(const o of objs){const [ox,oy]=moved.get(o),d=Math.hypot(p.x0-ox,p.y0-oy);if(d<bd){bd=d;best=o}}
       return best?[best.x-moved.get(best)[0],best.y-moved.get(best)[1]]:[0,0]};
-    for(const i of inter){const d=delta({x0:i.x,y0:i.y-6});i.x+=d[0];i.y+=d[1];
-      i.x=clamp(i.x,A.x0+2,A.x1-2);i.y=clamp(i.y,A.y0+2,A.y1-1)}
+    for(let idx=inter.length-1;idx>=0;idx--){
+      const i=inter[idx];
+      if(i.chest&&dropped.has(i.chest)){inter.splice(idx,1);continue}
+      const d=delta({x0:i.x,y0:i.y-6});i.x+=d[0];i.y+=d[1];
+      i.x=clamp(i.x,A.x0+2,A.x1-2);i.y=clamp(i.y,A.y0+2,A.y1-1);
+    }
     for(const d of spawns){d.x=clamp(d.x,A.x0+6,A.x1-6);d.y=clamp(d.y,A.y0+6,A.y1-6);
       if(Math.abs(d.x-b.x-b.door)<12&&d.y>b.y+b.h-30)d.x=b.x+b.door+(d.x<b.x+b.door?-16:16)}
     const L={b,objs,inter,spawns,lights,fires,theme:S.theme};
@@ -7280,6 +7337,7 @@ function enterScene(S, door) {
   p.x = through ? through.x : S.exit.x; p.y = through ? through.y : S.exit.y - 6;
   if (!through) p.dir = 'up';
   G.camSnap = 1; G.camInit = undefined;
+  if (G.cam && p) { G.cam.x = p.x - G.cam.w / 2; G.cam.y = p.y - G.cam.h / 2; }
   if (!through || S.kind === 'cave') ev(S.kind === 'cave' ? 'cavewind' : 'open', p.x, p.y);
   if (S.kind === 'cave' && G.story && !G.story.lairSeen) { G.story.lairSeen = 1; UI.toast('☠ ' + T('st_lair_ok'), 'gold'); }
   UI.toast(S.kind === 'lab' ? T('labName') : S.b && S.b.role === 'home' ? '🏠 ' + T('homeName') : S.kind === 'cave' ? '⛰ ' + T('caveName') : '🏠 ' + (S.b && S.b.village ? NM({ ru: S.b.village.name[0], en: S.b.village.name[1] }) : T('house')), 'gold');
@@ -7290,6 +7348,7 @@ function exitScene() {
   if (G.scene === WORLD) return; const back = G.worldPos; G.scene = WORLD; G.ents = G.worldEnts || [G.player]; if (!G.ents.includes(G.player)) G.ents.push(G.player);
   G.worldEnts = null; G.parts.length = 0; G.fishing = null; const p = G.player, through = PGDoors.travel;
   p.x = through ? through.x : back.x; p.y = through ? through.y : back.y + 12;
+  if (G.cam && p) { G.cam.x = p.x - G.cam.w / 2; G.cam.y = p.y - G.cam.h / 2; }
   if (!through) { p.dir = 'down'; ev('open', p.x, p.y); }
   G.camSnap = 1; G.camInit = undefined; UI.refresh(); saveSoon();
 }
@@ -7663,6 +7722,16 @@ function isFoe(a, b) {
   const ga = a.def && a.def.group, gb = b.def && b.def.group;
   return !!(ga && gb && ga !== gb);
 }
+function targetClear3D(e, o) {
+  if (!PG3D.active()) return true;
+  if (!PGPlay.clear(e, o)) return false;
+  // 04.10.5: never lock onto a peaceful trader/villager inside a different house through closed walls
+  if (isAlly(o) && G.scene === WORLD && typeof PGHomes !== 'undefined') {
+    const ho = PGHomes.at(o.x, o.y, 0), he = PGHomes.at(e.x, e.y, 0);
+    if (ho && ho !== he && !PGPlay.clear(e, o)) return false;
+  }
+  return true;
+}
 function pickHostile(e, sense) {
   const p = G.player;
   if (e.wave || (e.def && e.def.boss)) return (!G.dead && G.invuln <= 0) ? p : null;
@@ -7671,12 +7740,18 @@ function pickHostile(e, sense) {
     const d = Math.hypot(p.x - e.x, p.y - e.y);
     if (e.aggroed || (d < sense && (!PG3D.active() || PGPlay.clear(e,p)))) { best = p; bestD = d; }
   }
-  const R = 240;
+  const R = 260;
   for (const o of G.ents) {
     if (!isFoe(e, o)) continue;
     const d = Math.hypot(o.x - e.x, o.y - e.y);
-    const lim = isAlly(o) ? sense : R;
-    if (d < lim && d < bestD) { best = o; bestD = d; }
+    const ally = isAlly(o);
+    const lim = ally ? sense : R;
+    if (d >= lim) continue;
+    if (!targetClear3D(e, o)) continue;
+    // 04.10.5: opposing enemy factions (e.g. wolves vs bandits) nearby actively engage each other
+    // instead of running side-by-side after the player.
+    const effD = (!ally && o.kind === 'enemy' && d < 180) ? d * 0.65 : d;
+    if (effD < bestD) { best = o; bestD = effD; }
   }
   return best;
 }
@@ -7713,7 +7788,7 @@ function updateEnemy(e, dt, def, p) {
       const leash = indoor ? 1e9 : (e.roamer ? 900 : 560);
       if (!target) { e.state = 'return'; e.aggroed = false; break; }
       if (vsPlayer && !e.wave && !(d0.boss && indoor) && (d > sense * 2.4 || homeD > leash)) { e.state = 'return'; e.aggroed = false; e._tgt = null; break; }
-      if (!vsPlayer && (d > 280 || (!indoor && homeD > 560))) { e._tgt = null; e._tgtT = 0; break; }
+      if (!vsPlayer && (d > 280 || (!indoor && homeD > 560) || (isAlly(tgt) && !targetClear3D(e, tgt)))) { e._tgt = null; e._tgtT = 0; break; }
       if (vsPlayer && d0.group === 'animal' && !d0.pack && e.key !== 'bear' && e.key !== 'tiger' && e.hp < e.maxHp * 0.25 && !e.fled) { e.fled = true; e.state = 'flee'; e.fleeT = 2.5; break; }
       if (d0.charge && e.cd <= 0 && d < 130 && d > 40) { e.charge = 0.7; e.cvx = dx / d; e.cvy = dy / d; e.dealt = false; e.cd = 2.4; faceTo(e, dx, dy); ev('roar', e.x, e.y, { key: e.key }); break; }
       if (e.wp && e.wp.t > 0) { e.wp.t -= dt; const wd = Math.hypot(e.wp.x - e.x, e.wp.y - e.y); const wm = steer(e, e.wp.x, e.wp.y, d0.sp, dt); e.anim = 'walk'; e.at += dt * (6 + d0.sp * 0.12); if (d0.boss) { stuckWatch(e, dt, wm); clampWalkable(e); } if (wd < 12) e.wp = null; break; }
@@ -9033,6 +9108,8 @@ function update(dt, inp) {
   const live = G.started && !G.uiOpen && !G.dialog;
   if (live && !G.paused) { G.time += dt; if (G.time >= 1440) { G.time -= 1440; G.day++; UI.toast('☀ ' + T('day') + ' ' + G.day, 'gold'); saveSoon(); } }
   updatePlayer(dt, inp);
+  // 04.10.5: keep G.cam synced to G.player in 3D mode (2D render() is skipped, so G.cam would stay at world coords inside caves and silence ev()!)
+  if (G.cam && G.player && typeof PG3D !== 'undefined' && PG3D.active()) { G.cam.x = G.player.x - G.cam.w / 2; G.cam.y = G.player.y - G.cam.h / 2; }
   preloadChunks(false);
   G.syncT = (G.syncT || 0) - dt; if (G.syncT <= 0) { G.syncT = 0.5; syncWorldEnts(); }
   if (live) nightSpawner(dt);
@@ -9828,9 +9905,16 @@ class SoundEngine {
   now(t) { return this.offline ? t : this.ac.currentTime + 0.02; }
   resume() { if (this.ac.state === 'suspended') this.ac.resume(); }
   ambience(a, t) { const w = this.offline ? t : this.ac.currentTime; this.amb = a;
-    this.windG.gain.setTargetAtTime((0.04 + 0.04 * a.night + 0.05 * (a.wind || 0.4)) * 0.5 * (a.inside ? 0.4 : 1), w, 0.4); if (this.rainG) this.rainG.gain.setTargetAtTime(0.1 * (a.rain || 0) * (a.inside ? 0.45 : 1), w, 0.8);
-    this.fireG.gain.setTargetAtTime(0.16 * Math.max(a.fire, a.barrel * 0.6) * (a.inside ? 0.4 : 1), w, 0.3); this.fireP.pan.setTargetAtTime(a.fire > a.barrel ? -a.firePan * 0.7 : 0, w, 0.3);
-    this.waterG.gain.setTargetAtTime(0.14 * a.water, w, 0.4); this.waterP.pan.setTargetAtTime(-a.waterPan * 0.7, w, 0.4);
+    const fin = (v, fb = 0) => Number.isFinite(v) ? v : fb;
+    const night = fin(a.night, 0), wind = fin(a.wind, 0.4), rain = fin(a.rain, 0), inside = a.inside ? 1 : 0;
+    const fire = fin(a.fire, 0), barrel = fin(a.barrel, 0), fpan = clamp(fin(a.firePan, 0), -1, 1);
+    const water = fin(a.water, 0), wpan = clamp(fin(a.waterPan, 0), -1, 1);
+    this.windG.gain.setTargetAtTime((0.04 + 0.04 * night + 0.05 * wind) * 0.5 * (inside ? 0.4 : 1), w, 0.4);
+    if (this.rainG) this.rainG.gain.setTargetAtTime(0.1 * rain * (inside ? 0.45 : 1), w, 0.8);
+    this.fireG.gain.setTargetAtTime(0.16 * Math.max(fire, barrel * 0.6) * (inside ? 0.4 : 1), w, 0.3);
+    this.fireP.pan.setTargetAtTime(fire > barrel ? -fpan * 0.7 : 0, w, 0.3);
+    this.waterG.gain.setTargetAtTime(0.14 * water, w, 0.4);
+    this.waterP.pan.setTargetAtTime(-wpan * 0.7, w, 0.4);
     if (!this.offline) this.scheduleAmbient(this.ac.currentTime, this.ac.currentTime + 4.0, () => this.amb); }
   scheduleAmbient(t0, t1, ambAt) {
     const r = this.r; let t = Math.max(t0, this.ambUntil);
@@ -10059,7 +10143,7 @@ const KIT = {
 </script>
 <script>
 'use strict';
-const GAME_VER = '4.10.4';
+const GAME_VER = '4.10.5';
 // ===== DOM UI: HUD, objectives, compass, hotbar, inventory, journal, trader, bestiary, settings, menu, welcome, death screen =====
 const SVG = { food: ico('meat'), play2: ico('tv'), shield: ico('shield', 'shield'), bag: ico('bag'), book: ico('book'), skull: ico('skull'), gear: ico('gear'), sndOn: ico('sndOn'), sndOff: ico('sndOff'), pause: ico('pause'), play: ico('play'),
   heart: ico('heart'), coin: ico('coin', 'coin'), ammo: ico('ammo', 'ammo'), trash: ico('trash'), signal: ico('signal'), sword: ico('knife'), moon: ico('moon'), sun: ico('sun'), hand: ico('hand'), star: ico('star'), close: ico('close'), map: ico('map'), skill: ico('skill'), wheel: ico('wheel') };
@@ -25851,12 +25935,11 @@ Object.assign(STR.en, { mapFactory: 'Dawn Works', mapToGoal: 'To the goal' });
   mapPoi = function (wx, wy, rad, all) {
     let out = _poi(wx, wy, rad, all);
     try {
-      const gave = G.ufoGave || {}, S = s2all();
-      out = out.filter(p => !(p.k === 'ufo' && gave['ufo' + Math.round(p.x)]));
+      const S = s2all();
       const want = !(G.alienStory && G.alienStory.done) && mapCount() < MAP_N;
       if (want && S) {
         const seen = (x, y) => mapHas(Math.floor(x / CS), Math.floor(y / CS));
-        for (const u of ufosNear(wx, wy, Math.min(rad, all ? 9000 : rad))) if (!gave[u.sq] && (all ? seen(u.x, u.y) : true)) out.push({ k: 'ufo', x: u.x, y: u.y });
+        for (const u of ufosNear(wx, wy, Math.min(rad, all ? 9000 : rad))) if (all ? seen(u.x, u.y) : true) out.push({ k: 'ufo', x: u.x, y: u.y });
       }
     } catch (e) {}
     return out;
@@ -26855,11 +26938,14 @@ const FQF = (() => {
   // ------------------------------------------------------------------ 2. enemies vs. a mounted player
   const _ph = pickHostile;
   pickHostile = function (e, sense) {
+    const r = _ph(e, sense);
+    // 04.10.5: keep opposing-faction enemy infighting (e.g. wolves vs bandits) working even when the player is mounted
+    if (r && r.kind === 'enemy' && isFoe(e, r)) return r;
     if (G.mount && !G.dead && G.invuln <= 0 && G.player && !e.wave) {
       const d = Math.hypot(G.player.x - e.x, G.player.y - e.y);
       if (d < sense * 1.3 + 24 || e.aggroed) return G.player;
     }
-    return _ph(e, sense);
+    return r;
   };
   const _ue = updateEnemy;
   updateEnemy = function (e, dt, def, p) {
@@ -26874,7 +26960,7 @@ const FQF = (() => {
   const _dp = drawPrompt;
   drawPrompt = function (ctx, x, y, label, name) {
     const it = G.prompt;
-    if (it && it.lab === 'dismountHorse') return;
+    if (it && (it.k === 'dismount' || it.lab === 'dismountHorse' || it.lab === 'exitCar' || it.lab === 'exitMoto')) return;
     if (it && RIDE_LAB[it.lab]) {
       const key = it.lab + '|' + (it.e && it.e.id), t = G.t || 0;
       if (key !== hk || t - hl > 0.4) { hk = key; h0 = t; }
@@ -28906,7 +28992,7 @@ if (V1817.TEST) {
     const pb = e._petBy;
     if (isPet(pb) && G.t - (e._petT || -99) < 4 && Math.hypot(pb.x - e.x, pb.y - e.y) < 220) return pb;
     let best = null, bd = 1e9; const lim = Math.max(sense || 0, 120);
-    for (const o of G.ents) { if (!isPet(o)) continue; const d = Math.hypot(o.x - e.x, o.y - e.y); if (d < lim && d < bd) { bd = d; best = o; } }
+    for (const o of G.ents) { if (!isPet(o)) continue; const d = Math.hypot(o.x - e.x, o.y - e.y); if (d < lim && d < bd && (!PG3D.active() || PGPlay.clear(e, o))) { bd = d; best = o; } }
     if (!best) return r;
     if (!r) return best;
     const dr = Math.hypot(r.x - e.x, r.y - e.y);
@@ -30085,16 +30171,38 @@ const N18 = (function () {
     return !!(s.companion && s.key === 'dog' && p && Math.hypot(s.x - p.x, s.y - p.y) < 320);
   };
   const sqOf = (id) => String(id).replace(/_\d+$/, '');
+  // 04.10.5: find a guaranteed reachable free spot near the dead alien (never inside/under a UFO collider)
+  function safeDropPos(x, y) {
+    const ok = (nx, ny) => !solidAt(nx, ny) && (typeof boxFree !== 'function' || boxFree(nx, ny));
+    if (ok(x, y + 6)) return [x, y + 6];
+    for (const r of [12, 22, 34, 48, 64, 84]) {
+      for (let a = 0; a < 16; a++) {
+        const nx = x + Math.cos(a / 16 * TAU) * r, ny = y + Math.sin(a / 16 * TAU) * r;
+        if (ok(nx, ny)) return [nx, ny];
+      }
+    }
+    const p = G.player;
+    return p ? [p.x, p.y] : [x, y + 6];
+  }
   alienDrop = function (e) {
     if (!e || !e.def || !e.def.alien || e.def.boss || e.key === 'alienBoss') return;
     if (G.scene !== WORLD || !/^ufo/.test(String(e.id || ''))) return;   // only UFO crews carry pieces (never the alien base)
-    if (!piecesLeft() || !okSrc() || G.pendingPiece) return;
+    if (!piecesLeft() || !okSrc()) return;
     if (!inWin()) return;
     if (G.mapNight === G.day) { if (nightHint !== G.day) { nightHint = G.day; UI.toast('🗺 ' + T('n18taken'), ''); } return; }
-    G.ufoGave = G.ufoGave || {}; const sq = sqOf(e.id); if (G.ufoGave[sq]) return;   // a UFO that already gave its piece has none left
+    // 04.10.5: if a previous night's dropped piece was never picked up, clear the stale pendingPiece so tonight's kill drops a fresh reachable piece.
+    // Also remove the legacy per-UFO G.ufoGave[sq] blacklist so waiting at any UFO on subsequent nights reliably drops pieces 1..6 (1 per night, 0:00-3:00).
+    if (G.pendingPiece) {
+      G.pendingPiece = null;
+      for (let i = G.ents.length - 1; i >= 0; i--) {
+        if (G.ents[i].kind === 'drop' && G.ents[i].item === 'mappiece') G.ents.splice(i, 1);
+      }
+    }
+    G.ufoGave = G.ufoGave || {}; const sq = sqOf(e.id);
     G.ufoGave[sq] = 1; G.ufoLastS = G.playS || 0; G.ufoDry = 0; G.mapNight = G.day;
-    const d = dropItem('mappiece', 1, e.x, e.y + 6); G.pendingPiece = { x: Math.round(d.x), y: Math.round(d.y) };
-    G.floats.push({ x: e.x, y: e.y - 30, txt: '🗺', col: '#9fffc4', life: 1.6 });
+    const [dx, dy] = safeDropPos(e.x, e.y);
+    const d = dropItem('mappiece', 1, dx, dy); G.pendingPiece = { x: Math.round(d.x), y: Math.round(d.y) };
+    G.floats.push({ x: dx, y: dy - 30, txt: '🗺', col: '#9fffc4', life: 1.6 });
     if (typeof saveSoon === 'function') saveSoon();
   };
   // the journal line of the map explains the rule
@@ -31401,7 +31509,7 @@ const V1824 = { SAFE: 1600, HUNT_N: 20, HUNT_REW: 1000, CATS: ['animal', 'zombie
     // the v1.18.17 pet rule picks tame pets without isFoe: a Bigfoot looks past them
     const p = G.player; let best = null, bd = 1e9;
     if (!G.dead && G.invuln <= 0 && p) { const d = Math.hypot(p.x - e.x, p.y - e.y); if (d < sense || e.aggroed) { best = p; bd = d; } }
-    for (const o of G.ents) { if (!isFoe(e, o)) continue; const d = Math.hypot(o.x - e.x, o.y - e.y); if (d < (isAlly(o) ? sense : 240) && d < bd) { bd = d; best = o; } }
+    for (const o of G.ents) { if (!isFoe(e, o)) continue; const d = Math.hypot(o.x - e.x, o.y - e.y); if (d < (isAlly(o) ? sense : 240) && d < bd && (!PG3D.active() || PGPlay.clear(e, o))) { bd = d; best = o; } }
     return best;
   };
   // large forest: dense at the chunk centre and all around it
@@ -37673,7 +37781,16 @@ const PGDoors=(()=>{
     if(nowMs-lastToggleMs<140)return;
     const from=angle(d),open=!isOpen(d);
     if(from>0&&from<1||states.get(d.id)?.time===G.t)return;
-    if(!open&&occupied(d,G.player))return;
+    if(!open&&occupied(d,G.player)){
+      // 04.10.5: if player is standing on a house threshold when closing, nudge gently to the nearest free side
+      if(d.kind==='house'&&G.player){
+        const p=G.player,side=p.y>=d.y?1:-1;
+        for(const ty of [d.y+side*9,d.y-side*11,d.y+side*13]){
+          if(rawFree(d.x,ty)){p.x=d.x;p.y=ty;break}
+        }
+      }
+      return;
+    }
     lastToggleMs=nowMs;
     states.set(d.id,{from,open,time:G.t});PGPlay.action('door');ev('open',d.x,d.y);
     G.prompt=null;
@@ -37736,7 +37853,8 @@ const PGDoors=(()=>{
   };
   const rawFree=boxFree;
   function corridor(d,x,y){
-    return Math.abs(x-d.x)<=4.85&&Math.abs(y-d.y)<=6.3&&angle(d)>.95;
+    const w=d.kind==='house'?6.4:4.85;
+    return Math.abs(x-d.x)<=w&&Math.abs(y-d.y)<=7.5&&(isOpen(d)&&angle(d)>.45);
   }
   // The original grid keeps NPC paths and quest triggers intact. Only the
   // controlled player can occupy the short passage in a solid building mask.
@@ -37792,7 +37910,7 @@ const PGDoors=(()=>{
     for(const [ox,oy] of [[-4,-2],[4,-2],[-4,2],[4,2],[0,-2],[0,2]]){
       const sx=x+ox,sy=y+oy;
       if(!solidAt(sx,sy))continue;
-      if(Math.abs(sx-d.x)>8.2||sy<b.y+b.h-6.5||sy>b.y+b.h+4.5)return false;
+      if(Math.abs(sx-d.x)>9.5||sy<b.y+b.h-7.5||sy>b.y+b.h+5.5)return false;
     }
     return true;
   }
@@ -37844,16 +37962,19 @@ const PGDoors=(()=>{
       if(d.kind!=='house')return rawMove(e,dx,dy);
       // 04.10.3: inside the open doorway of a house the leaf's cells are still marked solid; walk through them.
     }
-    const pass=angle(d)>.95;
+    const pass=isOpen(d)&&angle(d)>.45;
     const valid=(x,y)=>{
       const lateral=Math.abs(x-d.x),depth=(y-d.y)*sign;
-      if(d.inside&&pass&&!broken(d)&&(d.kind==='house'||d.kind==='cave')){
-        const inLeaf=(u,v)=>Math.abs(u-d.x+7.94)<2.85&&v<d.y-1&&v>d.y-17.7;
-        if(inLeaf(x,y)&&!inLeaf(e.x,e.y))return false;
+      if(d.kind==='house'){
+        // 04.10.5: generous doorway corridor; open/opening door leaf never blocks the player,
+        // and the closed-door blocker applies ONLY on the wall threshold (never deep inside the room!).
+        if(pass&&lateral<=6.4&&depth<=7.5&&depth>=-12)return doorwayFree(d,x,y);
+        if(!pass&&depth>-6.5&&depth<3.8&&lateral<11.5)return false;
+        return rawFree(x,y);
       }
-      if(lateral<=4.85&&pass&&depth<=6.3&&depth>=(d.kind==='house'?-26:-6.3))return d.kind!=='house'||doorwayFree(d,x,y);
+      if(lateral<=4.85&&pass&&depth<=6.3&&depth>=-6.3)return true;
       if(depth<3.45&&lateral<12.2)return false;
-      if(d.inside&&depth<3.45&&d.kind!=='house')return false;
+      if(d.inside&&depth<3.45)return false;
       return rawFree(x,y);
     };
     const ox=e.x,oy=e.y;
@@ -38709,7 +38830,7 @@ const PG3D = (()=>{
       if(G.mount&&m.crouch)paintButtons();
       const a=G.prompt;
       const fuel=G.mount&&G.mount.ride==='car'?'  ·  '+Math.round((G.mount.fuel||0)*100)+'%':'';
-      const hideLab=a&&a.lab==='dismountHorse';
+      const hideLab=a&&(a.k==='dismount'||a.lab==='dismountHorse'||a.lab==='exitCar'||a.lab==='exitMoto');
       const label=f?(f.bit?T('fishBite'):'…'):(a&&!hideLab)?((G.touchMode?'':'E  ·  ')+T(a.lab)+(a.e&&a.e.name?'  ·  '+a.e.name[LANG==='ru'?0:1]:'')+fuel):'';
       tip.classList.toggle('behind',cam.body);
       aim.classList.toggle('behind',cam.body);
