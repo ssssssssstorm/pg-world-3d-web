@@ -18132,7 +18132,8 @@ async function boot() {
   pixelizeWorld(); setLoad(0.7); await nextFrame();
   setupRender(document.getElementById('screen'));
   const v = computeView(); resizeRender(v.pw, v.ph, v.z);
-  const save = /[?&]new\b/.test(location.search) ? null : await loadSave();
+  const TESTCAR = /[?&]testcar\b/.test(location.search);
+  const save = (/[?&]new\b/.test(location.search) || TESTCAR) ? null : await loadSave();
   const seedQ = (/[?&]seed=(\d+)/.exec(location.search) || [])[1];
   if (save && !seedQ) applySave(save); else newGame(seedQ ? +seedQ : undefined);
   setLoad(0.95); await nextFrame();
@@ -18160,7 +18161,31 @@ async function boot() {
   window.addEventListener('pagehide', () => { focusAudio(false); saveOnHide(); });
   PLATFORM.ready();PGVault.ready();
   if (typeof applyGender === 'function') applyGender();
-  if (/[?&]play\b/.test(location.search) || RECORD) { G.everStarted = true; UI.startGame(); UI.closePanel(); } else UI.openMenu();
+  if (/[?&]play\b/.test(location.search) || TESTCAR || RECORD) {
+    if (TESTCAR) { G.diffPicked = 1; G.diff = "normal"; G.genderPicked = 1; }
+    G.everStarted = true; UI.startGame(); UI.closePanel();
+    if (TESTCAR) {
+      const findSpot = (bx, by) => {
+        for (let r = 0; r <= 240; r += 16) for (let a = 0; a < 12; a++) {
+          const x = bx + Math.cos(a * Math.PI / 6) * r, y = by + Math.sin(a * Math.PI / 6) * r;
+          let free = true;
+          for (const [dx, dy] of [[0,0],[-20,-14],[20,-14],[-20,14],[20,14]]) {
+            if (solidAt(x + dx, y + dy) || (typeof worldWater === "function" && worldWater(x + dx, y + dy))) { free = false; break; }
+          }
+          if (free) return [x, y];
+        }
+        return [bx, by];
+      };
+      const [cx, cy] = findSpot(G.player.x, G.player.y - 60);
+      const [mx, my] = findSpot(cx + 70, cy);
+      const [hx, hy] = findSpot(cx - 70, cy);
+      spawnEnt({ key: "car", x: cx, y: cy, kind: "ride", ride: "car", fuel: 1, persist: 1, id: "testcar_car" });
+      spawnEnt({ key: "moto", x: mx, y: my, kind: "ride", ride: "car", fuel: 1, persist: 1, id: "testcar_moto" });
+      spawnEnt({ key: "horse", x: hx, y: hy, kind: "ride", ride: "horse", fed: 1, persist: 1, id: "testcar_horse" });
+      try { if (window.PG3D && PG3D.pose) PG3D.pose().yaw = 0; } catch (_) {}
+      setTimeout(() => { for (let i = 0; i < 4 && G.uiOpen; i++) try { UI.closePanel(); } catch (_) {} }, 100);
+    }
+  } else UI.openMenu();
   if (typeof bootStage2 === 'function') bootStage2();
   if (RECORD) { setupRecord(); window.__ready = true; return; }
   setupInput();
@@ -32336,9 +32361,9 @@ const PGSpace = (() => {
     const bobW=bobOn?m.pace*(1-.45*m.bend):0;
     const runK=m.gaitRun||0;
     const fpK=1-smoothstep(4,18,d);
-    const bobZ=Math.sin(m.phase*2)*(.68+.62*runK)*bobW*(.35+.65*fpK);
-    const bobSide=Math.cos(m.phase)*(.38+.36*runK)*bobW*fpK;
-    const bobRoll=Math.cos(m.phase)*(.011+.013*runK)*bobW*fpK;
+    const bobZ=Math.sin(m.phase*2)*(.18+.17*runK)*bobW*(.35+.65*fpK);
+    const bobSide=Math.cos(m.phase)*(.08+.08*runK)*bobW*fpK;
+    const bobRoll=Math.cos(m.phase)*(.0022+.0026*runK)*bobW*fpK;
     // Subtle vehicle ride bounce & lean roll
     const mountRoll=G.mount&&G.mount._lean?(G.mount.key==='moto'?G.mount._lean*.45:G.mount._lean*.25):0;
     const mountBob=G.mount&&G.mount.ride==='horse'&&Math.abs(G.mount._spd||0)>6?Math.sin((G.mount.at||0)*1.35)*.48*Math.min(1,Math.abs(G.mount._spd)/85):0;
