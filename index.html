@@ -747,13 +747,19 @@ body.short #hud-left{max-height:calc(var(--vvh) - var(--hud-b, 5.8em) - 0.5em)}
 
 body.short:not(.portrait) .grid{grid-template-columns:repeat(auto-fill,minmax(40px,3.2em));width:100%;max-width:none}
 body.short:not(.portrait) .grid .slot{width:auto;height:auto;aspect-ratio:1/1;min-width:40px;min-height:40px;justify-self:stretch}
-body.short:not(.portrait) #inv .inv-main{flex:1 1 auto;min-height:0;overflow:auto}
-body.short:not(.portrait) #inv .det{max-height:none;overflow:hidden;flex:0 0 auto;flex-direction:row;flex-wrap:wrap;align-items:center;gap:.25em .55em;padding:.32em .6em .36em;transform:none}
-body.short:not(.portrait) #inv .det .big{width:2.5em;height:2.5em;margin:0;align-self:center}
-body.short:not(.portrait) #inv .det h3{font-size:.95em;flex:1;margin:0}
-body.short:not(.portrait) #inv .det .rar,body.short:not(.portrait) #inv .det p,body.short:not(.portrait) #inv .det .row{display:none}
-body.short:not(.portrait) #inv .det .ibtns{flex:1 0 100%;margin:0;margin-top:.05em}
-body.short:not(.portrait) #inv .det .ibtns .btn{min-height:40px;min-width:40px}
+/* 04.10.4: landscape phones (compact / short) show inventory grid + full item stats card side-by-side */
+body.compact:not(.portrait):not(.narrow) #inv .pbody,body.short:not(.portrait):not(.narrow) #inv .pbody{flex-direction:row;align-items:stretch;gap:.7em;overflow:hidden}
+body.compact:not(.portrait):not(.narrow) #inv .inv-main,body.short:not(.portrait):not(.narrow) #inv .inv-main{flex:1 1 auto;min-height:0;overflow:auto}
+body.compact:not(.portrait):not(.narrow) #inv .det,body.short:not(.portrait):not(.narrow) #inv .det{width:17.5em;max-width:44%;max-height:100%;margin-top:0;flex:0 0 auto;flex-direction:column;align-items:stretch;gap:.28em;padding:.5em .65em .55em;overflow:auto;transform:none}
+body.compact:not(.portrait):not(.narrow) #inv .det .big,body.short:not(.portrait):not(.narrow) #inv .det .big{width:3.2em;height:3.2em;margin:0 auto}
+body.compact:not(.portrait):not(.narrow) #inv .det h3,body.short:not(.portrait):not(.narrow) #inv .det h3{font-size:.96em;margin:0}
+body.compact:not(.portrait):not(.narrow) #inv .det .rar,body.short:not(.portrait):not(.narrow) #inv .det .rar{display:inline-block;font-size:.64em;padding:.05em .4em;margin:0;transform:none}
+body.compact:not(.portrait):not(.narrow) #inv .det p,body.short:not(.portrait):not(.narrow) #inv .det p{display:block;font-family:var(--ui);font-size:.78em;line-height:1.25;margin:0;color:#2a3448}
+body.compact:not(.portrait):not(.narrow) #inv .det .stats-rows,body.short:not(.portrait):not(.narrow) #inv .det .stats-rows{display:flex;flex-direction:column;gap:.18em;margin:.05em 0}
+body.compact:not(.portrait):not(.narrow) #inv .det .row,body.short:not(.portrait):not(.narrow) #inv .det .row{display:flex;justify-content:space-between;align-items:center;padding-top:.22em;font-size:.78em}
+body.compact:not(.portrait):not(.narrow) #inv .det .row span:last-child,body.short:not(.portrait):not(.narrow) #inv .det .row span:last-child{font-weight:700;color:#1e1a12}
+body.compact:not(.portrait):not(.narrow) #inv .det .ibtns,body.short:not(.portrait):not(.narrow) #inv .det .ibtns{margin-top:.2em}
+body.compact:not(.portrait):not(.narrow) #inv .det .ibtns .btn,body.short:not(.portrait):not(.narrow) #inv .det .ibtns .btn{min-height:34px;min-width:36px}
 #sink{z-index:37;padding:.28em .55em .35em;background:rgba(12,10,6,.78);border:1px solid #6a5a38;border-radius:.2em}
 #sink .bar{height:.7em}
 #sink span{font-size:.8em;color:#ffe9b0}
@@ -1222,28 +1228,28 @@ body.touch:not(.portrait):not(.narrow) #stats .hp.food .bar{width:3.4em}
 body.touch:not(.portrait):not(.narrow) #stats .hp.stam .bar{width:3.2em}
 body.touch:not(.portrait):not(.narrow) #slots .slot,body.touch.short:not(.portrait):not(.narrow) #slots .slot{width:2.35em;height:2.35em;flex:0 0 2.35em;min-width:0}
 body.touch:not(.portrait):not(.narrow) #bottom{left:50%;right:auto;width:max-content;transform:translateX(-50%);justify-content:center;gap:.45em}
-/* touch landscape: big joystick bottom-left, big attack + E bottom-right */
+/* 04.10.4 touch landscape: raised left joystick, Attack slightly above E, E further right */
 body.touch:not(.portrait):not(.narrow) #joy-zone,body.touch.short:not(.portrait):not(.narrow) #joy-zone{
-  width:150px;height:150px;left:max(8px,env(safe-area-inset-left));
-  bottom:max(8px,env(safe-area-inset-bottom))}
+  width:150px;height:150px;left:max(10px,env(safe-area-inset-left));
+  bottom:calc(max(8px,env(safe-area-inset-bottom)) + 30px)}
 body.touch:not(.portrait):not(.narrow) #joy-base,body.touch.short:not(.portrait):not(.narrow) #joy-base{width:138px;height:138px}
 body.touch:not(.portrait):not(.narrow) #joy-knob{width:60px;height:60px}
 body.touch:not(.portrait):not(.narrow) #tbtns,body.touch.short:not(.portrait):not(.narrow) #tbtns{
-  width:160px;height:160px;right:max(8px,env(safe-area-inset-right));bottom:max(8px,env(safe-area-inset-bottom))}
-body.touch:not(.portrait):not(.narrow) #btn-atk{width:82px;height:82px;right:0;bottom:0}
+  width:170px;height:186px;right:max(10px,env(safe-area-inset-right));bottom:max(8px,env(safe-area-inset-bottom))}
+body.touch:not(.portrait):not(.narrow) #btn-atk{width:82px;height:82px;right:4px;bottom:88px}
 body.touch:not(.portrait):not(.narrow) #btn-atk .ic{width:36px;height:36px}
-body.touch:not(.portrait):not(.narrow) #btn-act{width:62px;height:62px;right:92px;bottom:44px}
+body.touch:not(.portrait):not(.narrow) #btn-act{width:62px;height:62px;right:10px;bottom:14px}
 body.touch:not(.portrait):not(.narrow) #btn-act .ekey{font-size:24px}
-/* portrait phones: bigger joystick / attack / E in the bottom corners, compact top-right column kept stacked */
-body.touch.portrait #joy-zone{width:136px;height:136px}
+/* portrait phones: raised joystick, Attack above E, E further right */
+body.touch.portrait #joy-zone{width:136px;height:136px;bottom:calc(max(8px,env(safe-area-inset-bottom)) + 24px)}
 body.touch.portrait #joy-base{width:124px;height:124px}
 body.touch.portrait #joy-knob{width:54px;height:54px}
-body.touch.portrait #tbtns{width:150px;height:146px}
-body.touch.portrait #btn-atk{width:76px;height:76px}
-body.touch.portrait #btn-act{width:58px;height:58px}
-body.touch.narrow #bottom,body.touch.portrait #bottom{bottom:11.6em}
+body.touch.portrait #tbtns{width:156px;height:176px}
+body.touch.portrait #btn-atk{width:76px;height:76px;right:2px;bottom:80px}
+body.touch.portrait #btn-act{width:58px;height:58px;right:8px;bottom:10px}
+body.touch.narrow #bottom,body.touch.portrait #bottom{bottom:13.2em}
 /* narrower landscape phones (<=900 px wide, e.g. 844x390): stack stats above the slots so the strip fits between the big joystick and E */
-@media (max-width:900px){
+@media (max-width:960px){
   body.touch:not(.portrait):not(.narrow) #bottom{flex-direction:column;align-items:center;justify-content:flex-start;gap:.25em}
 }
 
@@ -1265,15 +1271,14 @@ body.touch.narrow #bottom,body.touch.portrait #bottom{bottom:11.6em}
   .logo .l2{font-size:.98em}
 }
 
-/* 04.10.1 mobile controls: camera stays under the minimap; jump, crouch, E and attack form the right thumb cluster */
+/* 04.10.4 mobile controls: camera stays under the minimap; E lower-right, Attack above E, Jump & Crouch to their left */
 body.touch #pg-ctl #pg-up,body.touch #pg-ctl #pg-low{position:fixed;z-index:8;width:50px;height:50px;min-width:50px;min-height:50px;margin:0}
-body.touch:not(.portrait) #pg-ctl #pg-up{right:max(16px,env(safe-area-inset-right));bottom:max(112px,calc(env(safe-area-inset-bottom) + 104px));left:auto;top:auto}
-/* 04.10.2: crouch sits below E, between the slots and the attack button, clear of everything */
-body.touch:not(.portrait) #pg-ctl #pg-low{right:calc(max(8px,env(safe-area-inset-right)) + 94px);bottom:calc(max(8px,env(safe-area-inset-bottom)) + 4px);left:auto;top:auto}
-body.touch:not(.portrait):not(.narrow) #btn-act{right:100px;bottom:72px}
-body.touch.portrait #pg-ctl #pg-up{right:max(18px,env(safe-area-inset-right));bottom:calc(max(8px,env(safe-area-inset-bottom)) + 86px)}
-body.touch.portrait #pg-ctl #pg-low{right:calc(max(18px,env(safe-area-inset-right)) + 68px);bottom:calc(max(8px,env(safe-area-inset-bottom)) + 82px)}
-body.touch.portrait #btn-act{right:80px}
+body.touch:not(.portrait) #pg-ctl #pg-up{right:calc(max(10px,env(safe-area-inset-right)) + 102px);bottom:calc(max(8px,env(safe-area-inset-bottom)) + 98px);left:auto;top:auto}
+body.touch:not(.portrait) #pg-ctl #pg-low{right:calc(max(10px,env(safe-area-inset-right)) + 84px);bottom:calc(max(8px,env(safe-area-inset-bottom)) + 20px);left:auto;top:auto}
+body.touch:not(.portrait):not(.narrow) #btn-act{right:10px;bottom:14px}
+body.touch.portrait #pg-ctl #pg-up{right:calc(max(10px,env(safe-area-inset-right)) + 90px);bottom:calc(max(8px,env(safe-area-inset-bottom)) + 90px)}
+body.touch.portrait #pg-ctl #pg-low{right:calc(max(10px,env(safe-area-inset-right)) + 84px);bottom:calc(max(8px,env(safe-area-inset-bottom)) + 16px)}
+body.touch.portrait #btn-act{right:8px;bottom:10px}
 </style>
 <!-- Yandex Games SDK v2: exists only on Yandex hosting; elsewhere this 404s and the game uses the local stub (js/platform/platform.js) -->
 <script>window.__noSdk=1</script>
@@ -1556,7 +1561,7 @@ const STR = {
     tiers: 'Редкость', menu: 'Меню', resume: 'Продолжить', defense: 'Защита', dmg: 'Урон', price: 'Цена', cave: 'Пещера', boss: 'БОСС', house: 'Дом', village: 'Деревня', wild: 'Дикие земли', forest: 'Лес', lakeside: 'У озера', road: 'Трасса', swamp: 'Топь',
     equip: 'Экипировать', unequip: 'Снять', use: 'Использовать', eat: 'Съесть', drop: 'Выбросить', equipped: 'Надето', inHand: 'В руке',
     died: 'Вы погибли', diedSub: 'Мир не прощает ошибок.', revive: 'Возродиться с вещами', reviveAd: 'Реклама', reviveCoin: 'Возродиться за 1000 монет', reviveCoinNeed: 'Нужно 1000 монет', reviveCoinOk: 'Возродились за 1000 монет', restart: 'Начать заново', restartSub: 'Новый мир, вещи будут потеряны',
-    adCoins: '+50 монет', adMed: 'Аптечка', adWatch: 'за рекламу', adFail: 'Реклама недоступна, попробуйте позже', adThanks: 'Награда получена!', adHome: 'Домой', adHomeBusy: 'Сначала отбейте волну', adHomeFight: 'Нельзя телепортироваться в бою', adHomeOk: 'Вы дома', starving: 'Вы голодаете!', hungry: 'Вы проголодались',
+    adCoins: '+100 монет', adMed: 'Аптечка', adWatch: 'за рекламу', adFail: 'Реклама недоступна, попробуйте позже', adThanks: 'Награда получена!', adHome: 'Домой', adHomeBusy: 'Сначала отбейте волну', adHomeFight: 'Нельзя телепортироваться в бою', adHomeOk: 'Вы дома', starving: 'Вы голодаете!', hungry: 'Вы проголодались',
     giveItem: 'Отдать', returnTo: 'Вернись к', questDoneT: 'Задание выполнено', alreadyQ: 'Спасибо за помощь! Заходи ещё.', busyQ: 'Сначала разберись с моим заданием.', noQuest: 'Мне нечего тебе предложить.',
     left: 'осталось', kills: 'Убито врагов', leaderboard: 'Таблица лидеров', saved: 'Сохранено', noAmmo: 'Нет патронов', fishNoRod: 'Нужна удочка', fishHere: 'Рыбалка', needCan: 'Нужна лейка', needFeed: 'Нужен корм',
     gardenWet: 'Огород уже полит', ripe: 'Помидоры', cleared: 'Зачищено!', caveName: 'Пещера', locked: 'Заперто',
@@ -1573,7 +1578,7 @@ const STR = {
     tiers: 'Rarity', menu: 'Menu', resume: 'Resume', defense: 'Defense', dmg: 'Damage', price: 'Price', cave: 'Cave', boss: 'BOSS', house: 'House', village: 'Village', wild: 'Wilds', forest: 'Forest', lakeside: 'Lakeside', road: 'Highway', swamp: 'Bog',
     equip: 'Equip', unequip: 'Unequip', use: 'Use', eat: 'Eat', drop: 'Drop', equipped: 'Worn', inHand: 'In hand',
     died: 'You died', diedSub: 'The world does not forgive mistakes.', revive: 'Revive with your items', reviveAd: 'Ad', reviveCoin: 'Revive for 1000 coins', reviveCoinNeed: 'You need 1000 coins', reviveCoinOk: 'Revived for 1000 coins', restart: 'Start over', restartSub: 'A new world, items are lost',
-    adCoins: '+50 coins', adMed: 'Medkit', adWatch: 'for an ad', adFail: 'Ad unavailable, try later', adThanks: 'Reward received!', adHome: 'Home', adHomeBusy: 'Finish the defence first', adHomeFight: "Can't teleport in combat", adHomeOk: 'You are home', starving: 'You are starving!', hungry: 'You are getting hungry',
+    adCoins: '+100 coins', adMed: 'Medkit', adWatch: 'for an ad', adFail: 'Ad unavailable, try later', adThanks: 'Reward received!', adHome: 'Home', adHomeBusy: 'Finish the defence first', adHomeFight: "Can't teleport in combat", adHomeOk: 'You are home', starving: 'You are starving!', hungry: 'You are getting hungry',
     giveItem: 'Hand over', returnTo: 'Return to', questDoneT: 'Quest complete', alreadyQ: 'Thanks for the help! Come by again.', busyQ: 'Deal with my task first.', noQuest: 'I have nothing for you.',
     left: 'left', kills: 'Enemies killed', leaderboard: 'Leaderboard', saved: 'Saved', noAmmo: 'Out of ammo', fishNoRod: 'You need a fishing rod', fishHere: 'Fishing', needCan: 'You need a watering can', needFeed: 'You need animal feed',
     gardenWet: 'Already watered', ripe: 'Tomatoes', cleared: 'Cleared!', caveName: 'Cave', locked: 'Locked',
@@ -5723,6 +5728,102 @@ async function platformInit() {
   console.log('platform:', PLATFORM.name);
 }
 
+
+
+// ---------- Android (RuStore) adapter: active only when native bridge window.PGWAndroid exists ----------
+(function () {
+  const N = () => (typeof window.PGWAndroid !== 'undefined' ? window.PGWAndroid : null);
+  const call = (fn, ...a) => { try { const n = N(); return n && typeof n[fn] === 'function' ? n[fn](...a) : undefined; } catch (e) { return undefined; } };
+  const RU = ['ru', 'be', 'kk', 'uk', 'uz', 'ky', 'hy', 'az', 'tg', 'tk', 'mo'];
+  const INTER_GAP = 60000;     // at most one interstitial per minute (any full-screen ad counts)
+  const pending = {};          // ad request id -> handler(state)
+  let seq = 0;
+
+  if (typeof window.PGWAndroid !== 'undefined') {
+    window.PGW_FLAVOR = String(call('flavor') || 'ads');
+    window.PGW_PAID = window.PGW_FLAVOR === 'paid';
+  }
+
+  PLATFORM_ADAPTERS.android = {
+    name: 'android', pauseFns: [], resumeFns: [], reasons: new Set(), lastFull: 0,
+
+    async init() {
+      document.documentElement.classList.add('pgw-android');
+      if (window.PGW_PAID) document.documentElement.classList.add('pgw-paid');
+      if (call('isAdShowing')) this._reason('nativead', true);
+    },
+
+    _reason(r, on) {
+      const was = this.reasons.size > 0; if (on) this.reasons.add(r); else this.reasons.delete(r);
+      const now = this.reasons.size > 0; if (was === now) return;
+      if (now) this.pauseFns.forEach(f => { try { f(); } catch (e) { console.warn(e); } });
+      else this.resumeFns.forEach(f => { try { f(); } catch (e) { console.warn(e); } });
+    },
+    _reassert() { setTimeout(() => { if (this.reasons.size) this.pauseFns.forEach(f => { try { f(); } catch (e) {} }); }, 0); },
+    onPause(fn) { this.pauseFns.push(fn); if (this.reasons.size) { try { fn(); } catch (e) {} } },
+    onResume(fn) { this.resumeFns.push(fn); },
+
+    ready() {}, gameplayStart() {}, gameplayStop() {},
+
+    _adsOn() { return !window.PGW_PAID && !!call('adsEnabled'); },
+    _runAd(kind) {
+      return new Promise((res) => {
+        const rew = kind === 'rewarded';
+        if (!this._adsOn()) return res(false);
+        const id = 'a' + (++seq); let done = false, opened = false, rewarded = false;
+        const fin = () => {
+          if (done) return; done = true; clearTimeout(t); delete pending[id];
+          if (opened) { this.lastFull = Date.now(); this._reason('ad', false); }
+          res(rew ? rewarded : opened); this._reassert();
+        };
+        pending[id] = (s) => {
+          if (s === 'opened') { if (!opened) { opened = true; this._reason('ad', true); } }
+          else if (s === 'rewarded') rewarded = true;
+          else if (s === 'closed' || s === 'failed') fin();
+        };
+        const t = setTimeout(fin, 15 * 60 * 1000);
+        if (call('showAd', kind, id) === false) fin();
+      });
+    },
+    async showInterstitial() {
+      if (!this._adsOn() || Date.now() - this.lastFull < INTER_GAP) return;
+      await this._runAd('interstitial');
+    },
+    async showRewarded() { if (!this._adsOn()) return false; return await this._runAd('rewarded'); },
+
+    async loadCloud() { return null; },
+    async saveCloud() {},
+    submitScore(board, v) { try { const k = 'ds_lb_' + board; if (v > (+localStorage.getItem(k) || 0)) localStorage.setItem(k, v); } catch (e) {} },
+    lang() { const l = String(call('lang') || navigator.language || '').toLowerCase().slice(0, 2); if (!l) return null; return RU.includes(l) ? 'ru' : 'en'; },
+  };
+
+  window.PGW_adEvent = function (id, state) { const h = pending[id]; if (h) h(String(state)); };
+
+  window.PGW_native = function (ev, adOnTop) {
+    const A = PLATFORM_ADAPTERS.android;
+    if (ev === 'pause') {
+      A._reason('bg', true);
+      try { if (typeof saveNow === 'function' && typeof G !== 'undefined' && G.player) saveNow(true); } catch (e) {}
+      try { if (typeof G !== 'undefined' && G.started && !G.dead && !G.uiOpen && !G.minigame && !G.dialog && !adOnTop && !A.reasons.has('ad') && !A.reasons.has('nativead')) UI.openModal('pause'); } catch (e) {}
+    } else if (ev === 'resume') A._reason('bg', false);
+    else if (ev === 'adopen') A._reason('nativead', true);
+    else if (ev === 'adclose') A._reason('nativead', false);
+  };
+
+  window.PGW_back = function () {
+    try {
+      if (typeof G === 'undefined' || !window.__ready) return 'exit';
+      const A = PLATFORM_ADAPTERS.android; if (A.reasons.has('ad')) return 'ok';
+      if (G.minigame && typeof MG !== 'undefined' && MG.askQuit) { MG.askQuit(); return 'ok'; }
+      if (G.dialog) { UI.closeDialog(); return 'ok'; }
+      if (G.uiOpen === 'menu') return 'exit';
+      if (G.uiOpen === 'death') return 'ok';
+      if (G.uiOpen) { UI.closePanel(); return 'ok'; }
+      if (G.started) { UI.openModal('pause'); return 'ok'; }
+      return 'exit';
+    } catch (e) { return 'exit'; }
+  };
+})();
 </script>
 <!-- game state + world -->
 <script>
@@ -6385,7 +6486,14 @@ function* villageSteps(c, V, h) {
 function ovC(c, x0, y0, x1, y1) { return x1 > c.x && x0 < c.x + CS && y1 > c.y && y0 < c.y + CS; }
 function buildSite(c, s, h) {
   if (s.type === 'cave') {
-    const x = s.x, y = s.y; h.prop(ENV.cave, x, y, { shadow: 0 }); h.sRect(x - 70, y - 100, 140, 92); h.sRect(x - 64, y - 50, 44, 50); h.sRect(x + 20, y - 50, 50, 50);
+    // 04.10.4: full solid colliders matching 3D ENV.cave mound (main hull x[-86..86] y[-137..-11],
+    // shoulders x[±16..±70] y[-35..11], doorposts x[±8..±20] y[-9..-1]) while keeping entrance alcove (x[-12..12], y>-8) reachable.
+    const x = s.x, y = s.y; h.prop(ENV.cave, x, y, { shadow: 0 });
+    h.sRect(x - 66, y - 138, 132, 24);
+    h.sRect(x - 86, y - 118, 172, 92);
+    h.sRect(x - 74, y - 30, 148, 22);
+    h.sRect(x - 70, y - 35, 58, 46);
+    h.sRect(x + 12, y - 35, 58, 46);
     h.inter({ k: 'cave', s, x, y: y + 10, lab: 'enter' }); if (ovC(c, x - 140, y - 120, x + 140, y + 140)) c.paint.push({ k: 'apronRock', x, y }); if (h.inC(x, y)) { c.lights.push({ x, y: y - 14, rad: 60, col: [120, 255, 120], k: 0.25, cave: 1 }); }
     for (const [dx, dy, i] of [[-100, 0, 2], [100, 10, 0], [-120, 70, 1], [130, 80, 4], [-60, 110, 3], [70, 130, 1]]) h.prop(ENV.rocks[i], x + dx, y + dy, { r: ENV.rocks[i].w * 0.4 });
   } else if (s.type === 'cabin') { addBuilding(c, s.b, h); }
@@ -6832,6 +6940,26 @@ function buildCave(s) {
   for (let st = 0; st < 2600; st++) { if (r() < 0.22) { const d = r.pick([[1, 0], [-1, 0], [0, 1], [0, -1], [0, -1]]); dx = d[0]; dy = d[1]; } x = clamp(x + dx, 3, CWc - 4); y = clamp(y + dy, 3, CHc - 5); carve(x, y, r() < 0.15 ? 2 : 1); }
   for (let it = 0; it < 2; it++) { const n = g.slice(); for (let yy = 1; yy < CHc - 1; yy++) for (let xx = 1; xx < CWc - 1; xx++) { let c = 0; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (i || j) c += at(xx + i, yy + j); n[yy * CWc + xx] = c >= 5 ? 1 : c <= 2 ? 0 : g[yy * CWc + xx]; } g.set(n); }
   for (let k = 0; k < 4; k++) carve(ex, ey - k, 1); g[(CHc - 2) * CWc + ex] = 0; g[(CHc - 1) * CWc + ex] = 1;
+  // 04.10.4: remove all interior isolated stone pillars (solid rock islands not connected to the outer cave boundary)
+  {
+    const ext = new Uint8Array(CWc * CHc);
+    const bq = [];
+    for (let yy = 0; yy < CHc; yy++) for (let xx = 0; xx < CWc; xx++) {
+      if ((xx === 0 || yy === 0 || xx === CWc - 1 || yy === CHc - 1) && g[yy * CWc + xx]) {
+        ext[yy * CWc + xx] = 1; bq.push(xx, yy);
+      }
+    }
+    for (let qi = 0; qi < bq.length; qi += 2) {
+      const cx0 = bq[qi], cy0 = bq[qi + 1];
+      for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = cx0 + ox, ny = cy0 + oy;
+        if (nx < 0 || ny < 0 || nx >= CWc || ny >= CHc) continue;
+        const ni = ny * CWc + nx;
+        if (g[ni] && !ext[ni]) { ext[ni] = 1; bq.push(nx, ny); }
+      }
+    }
+    for (let i = 0; i < g.length; i++) if (g[i] && !ext[i]) g[i] = 0;
+  }
   const seen = new Int16Array(CWc * CHc).fill(-1); const q = [[ex, ey]]; seen[ey * CWc + ex] = 0; let far = [ex, ey, 0]; const floor = [];
   while (q.length) { const [a, b] = q.shift(), d = seen[b * CWc + a]; floor.push([a, b, d]); if (d > far[2]) far = [a, b, d]; for (const [i, j] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const A = a + i, Bb = b + j; if (at(A, Bb) || seen[Bb * CWc + A] >= 0) continue; seen[Bb * CWc + A] = d + 1; q.push([A, Bb]); } }
   for (let i = 0; i < g.length; i++) if (seen[i] < 0) g[i] = 1;
@@ -6849,6 +6977,7 @@ function buildCave(s) {
       const a = (A[i] * (1 - u) + A[i + 1] * u) * (1 - v) + (A[i + w] * (1 - u) + A[i + w + 1] * u) * v, o = (y * W2 + x) * 4; md.data[o] = md.data[o + 1] = md.data[o + 2] = 255; md.data[o + 3] = a > 120 ? 255 : 0; } }
     mx.putImageData(md, 0, 0); S._mask2 = mc; }
   for (let i = 0; i < S.gw * S.gh; i++) { const a = id2.data[i * 4 + 3] > 120 ? 255 : 0; id2.data[i * 4 + 3] = a; id2.data[i * 4] = id2.data[i * 4 + 1] = id2.data[i * 4 + 2] = 255; S.solid[i] = a ? 1 : 0; }
+  S.wallSolid = S.solid.slice(); // 04.10.4: pure cave-wall mask (never includes chest or floor rocks)
   x2.putImageData(id2, 0, 0);
   S.ground = paintCave(W, H, S._mask2 || m2, r, floor, U, ex * U + U / 2, ey * U); delete S._mask2; /* cave floor is already crisp pixel art; pixelGround would blur it */
   const P = (c) => [c[0] * U + U / 2, c[1] * U + U / 2];
@@ -7460,14 +7589,42 @@ function dust(x, y) { for (let i = 0; i < 3; i++) G.parts.push({ k: 'dust', x: x
 // ===== AI: enemies (idle/wander -> alert -> chase -> attack, flee, leash/return), pets and NPCs =====
 // steering: walk toward a goal; when blocked try rotated headings and keep the one that works for a moment
 function steer(e, tx, ty, sp, dt) {
-  const dx = tx - e.x, dy = ty - e.y, d = Math.hypot(dx, dy) || 1; let a = Math.atan2(dy, dx); const k = sp * dt;
+  const dx = tx - e.x, dy = ty - e.y, d = Math.hypot(dx, dy) || 1;
+  const baseA = Math.atan2(dy, dx);
+  let a = baseA;
+  const k = sp * dt;
+  // 04.10.4: unstuck detector — if net displacement over ~0.38s is tiny (wedged on a tree/pole/collider),
+  // steer perpendicularly around the obstacle, alternating sides if still blocked.
+  if (d > 14 && sp > 2) {
+    if (e._stX == null) { e._stX = e.x; e._stY = e.y; e._stT = 0; }
+    e._stT += dt;
+    if (e._stT >= 0.38) {
+      const moved = Math.hypot(e.x - e._stX, e.y - e._stY);
+      if (moved < sp * e._stT * 0.32) {
+        const prevSide = e._stSide || 1;
+        let side = -prevSide;
+        if (typeof boxFree === 'function') {
+          const pA = boxFree(e.x + Math.cos(baseA + side * 1.45) * 14, e.y + Math.sin(baseA + side * 1.45) * 14);
+          const pB = boxFree(e.x + Math.cos(baseA - side * 1.45) * 14, e.y + Math.sin(baseA - side * 1.45) * 14);
+          if (!pA && pB) side = -side;
+        }
+        e._stSide = side;
+        e.steerA = side * 1.45;
+        e.steerT = 0.78;
+      }
+      e._stX = e.x; e._stY = e.y; e._stT = 0;
+    }
+  } else {
+    e._stX = e.x; e._stY = e.y; e._stT = 0;
+  }
   if (e.steerT > 0) { e.steerT -= dt; a += e.steerA; }
   let m = moveEnt(e, Math.cos(a) * k, Math.sin(a) * k);
   if (m < k * 0.3) {
-    for (const off of [0.7, -0.7, 1.4, -1.4, 2.1, -2.1, 1.57, -1.57]) {
-      const b = Math.atan2(dy, dx) + off; const t = moveEnt(e, Math.cos(b) * k, Math.sin(b) * k);
+    const s = e._stSide || 1;
+    for (const off of [s * 0.85, -s * 0.85, s * 1.45, -s * 1.45, s * 2.1, -s * 2.1, s * 1.57, -s * 1.57]) {
+      const b = baseA + off; const t = moveEnt(e, Math.cos(b) * k, Math.sin(b) * k);
       if (t > m) { m = t; a = b; }
-      if (t > k * 0.5) { e.steerA = off; e.steerT = 0.55; break; }
+      if (t > k * 0.5) { e.steerA = off; e.steerT = 0.65; e._stSide = off >= 0 ? 1 : -1; break; }
     }
   }
   faceTo(e, Math.cos(a), Math.sin(a)); return m;
@@ -7824,9 +7981,9 @@ const BUY_MUL = 2;
 const listPrice = (id) => Math.max(1, Math.round((ITEMS[id].p || 0) * BUY_MUL));
 const sellPrice = (id) => { const base = ITEMS[id].full ? ITEMS[id].p : Math.max(1, Math.round(ITEMS[id].p * 0.4)); return Math.max(1, Math.round(base * (1 + sk('t_price') * 0.08))); };
 const buyPrice = (id) => Math.max(1, Math.round(listPrice(id) * buyPack(id) * (1 - sk('t_price') * 0.08)));
-function tradeBuy(e, id) { const s = traderState(e), n = buyPack(id), price = buyPrice(id); if (G.coins < price) { UI.toast(T('noMoney'), 'red'); ev('deny'); return; }
+function tradeBuy(e, id) { if (typeof UI !== 'undefined' && UI._tradeGuard && performance.now() < UI._tradeGuard) return; const s = traderState(e), n = buyPack(id), price = buyPrice(id); if (G.coins < price) { UI.toast(T('noMoney'), 'red'); ev('deny'); return; }
   if (!invAdd(id, n)) { UI.toast(T('invFull'), 'red'); ev('deny'); return; } G.coins -= price; s.budget += price; const c = ITEMS[id].comes; if (c) invAdd(c[0], c[1]); ev('coin'); ev('pickup'); UI.toast(T('bought') + ': ' + NM(ITEMS[id]) + (n > 1 ? ' ×' + n : '') + (c ? ' + ' + c[1] + ' ' + NM(ITEMS[c[0]]) : ''), 'r' + ITEMS[id].r); const row = document.querySelector('[data-buy="' + id + '"]'); UI.flyIcon(id, row && row.closest('.trow')); UI.refresh(); saveSoon(); }
-function tradeSell(e, idx) { const s = traderState(e), sl = G.inv[idx]; if (!sl || ITEMS[sl.id].story) return; const p = sellPrice(sl.id); if (s.budget < p) { UI.toast(T('noBudget'), 'red'); ev('deny'); return; }
+function tradeSell(e, idx) { if (typeof UI !== 'undefined' && UI._tradeGuard && performance.now() < UI._tradeGuard) return; const s = traderState(e), sl = G.inv[idx]; if (!sl || ITEMS[sl.id].story) return; const p = sellPrice(sl.id); if (s.budget < p) { UI.toast(T('noBudget'), 'red'); ev('deny'); return; }
   const id = sl.id; invTake(id, 1); if (G.armor && !invHas(G.armor)) G.armor = null; G.coins += p; s.budget -= p; ev('coin'); UI.toast(T('sold') + ': ' + NM(ITEMS[id]) + ' +' + p, 'gold'); UI.refresh(); saveSoon(); }
 
 </script>
@@ -8714,7 +8871,7 @@ async function adReward(kind) {
     await UI.fade(() => goHome());
     UI.toast(T('adHomeOk'), 'gold'); ev('open', G.player.x, G.player.y); UI.refresh(); saveSoon(); return;
   }
-  if (kind === 'coins') { G.coins += 50; ev('coin'); UI.toast(T('adThanks') + ' +50 ¢', 'gold'); } else { invAdd('medkit', 1); ev('heal'); UI.toast(T('adThanks') + ' +' + NM(ITEMS.medkit), 'gold'); }
+  if (kind === 'coins') { G.coins += 100; ev('coin'); UI.toast(T('adThanks') + ' +100 ¢', 'gold'); } else { invAdd('medkit', 1); ev('heal'); UI.toast(T('adThanks') + ' +' + NM(ITEMS.medkit), 'gold'); }
   UI.refresh(); saveSoon();
 }
 // new game: new world seed -> new world and a new random start place; keeps settings and the lifetime kill count
@@ -9902,7 +10059,7 @@ const KIT = {
 </script>
 <script>
 'use strict';
-const GAME_VER = '4.10.3';
+const GAME_VER = '4.10.4';
 // ===== DOM UI: HUD, objectives, compass, hotbar, inventory, journal, trader, bestiary, settings, menu, welcome, death screen =====
 const SVG = { food: ico('meat'), play2: ico('tv'), shield: ico('shield', 'shield'), bag: ico('bag'), book: ico('book'), skull: ico('skull'), gear: ico('gear'), sndOn: ico('sndOn'), sndOff: ico('sndOff'), pause: ico('pause'), play: ico('play'),
   heart: ico('heart'), coin: ico('coin', 'coin'), ammo: ico('ammo', 'ammo'), trash: ico('trash'), signal: ico('signal'), sword: ico('knife'), moon: ico('moon'), sun: ico('sun'), hand: ico('hand'), star: ico('star'), close: ico('close'), map: ico('map'), skill: ico('skill'), wheel: ico('wheel') };
@@ -10190,7 +10347,17 @@ const UI = {
       if (s.id === 'ammoR' || s.id === 'ammoRD') btns.push(`<button class="btn sm pri" data-a="ammo">${T('ammoSet')}</button>`);
       if (UI.sel >= HOTBAR && (it.w || it.tool || it.food || it.hp)) btns.push(`<button class="btn sm" data-a="hot">${T('inHand')} ▲</button>`);
       btns.push(`<button class="btn sm danger" data-a="drop">${T('drop')}</button>`);
-      det = `<div class="big" style="border-color:${R2.col}"><img src="${ICON_URL[s.id]}"></div><h3 style="color:${R2.col}">${NM(it)}</h3><div class="rar" style="color:${R2.col}">${NM(R2)}${s.id === G.armor ? ' · ' + T('equipped') : ''}</div><p>${LANG === 'ru' ? it.dru : it.den}</p>${it.w ? `<div class="row"><span>${T('dmg')}</span><span>${it.w.dmg}${it.w.burst ? ' ×' + it.w.burst : ''}</span></div>` : ''}${it.armor ? `<div class="row"><span>${T('defense')}</span><span>${Math.round(it.armor * 100)}%</span></div>` : ''}<div class="row"><span>${T('price')}</span><span class="coinline">${SVG.coin}${(typeof listPrice === 'function' ? listPrice(s.id) : it.p)}</span></div><div class="ibtns">${btns.join('')}</div>`; }
+      const ammoName = it.w && it.w.ammo && ITEMS[it.w.ammo] ? NM(ITEMS[it.w.ammo]) : '';
+      const rows = [];
+      if (it.w) rows.push(`<div class="row"><span>${T('dmg')}</span><span>${it.w.dmg}${it.w.burst ? ' ×' + it.w.burst : ''}</span></div>`);
+      if (ammoName) rows.push(`<div class="row"><span>${LANG === 'ru' ? 'Патроны' : 'Ammo'}</span><span>${ammoName}</span></div>`);
+      if (it.w && s.dur != null && it.w.dur) rows.push(`<div class="row"><span>${LANG === 'ru' ? 'Прочность' : 'Durability'}</span><span>${s.dur}/${it.w.dur}</span></div>`);
+      if (it.armor) rows.push(`<div class="row"><span>${T('defense')}</span><span>−${Math.round(it.armor * 100)}% ${LANG === 'ru' ? 'урона' : 'dmg'}</span></div>`);
+      if (it.hp) rows.push(`<div class="row"><span>${LANG === 'ru' ? 'Здоровье' : 'Health'}</span><span>+${it.hp} HP</span></div>`);
+      if (it.food) rows.push(`<div class="row"><span>${LANG === 'ru' ? 'Сытость' : 'Food'}</span><span>+${it.food}</span></div>`);
+      rows.push(`<div class="row"><span>${T('price')}</span><span class="coinline">${SVG.coin}${(typeof listPrice === 'function' ? listPrice(s.id) : it.p)}</span></div>`);
+      const desc = (LANG === 'ru' ? it.dru : it.den) || '';
+      det = `<div class="big" style="border-color:${R2.col}"><img src="${ICON_URL[s.id]}"></div><h3 style="color:${R2.col}">${NM(it)}</h3><div class="rar" style="color:${R2.col}">${NM(R2)}${s.id === G.armor ? ' · ' + T('equipped') : ''}</div>${desc ? `<p>${desc}</p>` : ''}<div class="stats-rows">${rows.join('')}</div><div class="ibtns">${btns.join('')}</div>`; }
     b.innerHTML = `<div class="inv-main"><div class="grid">${slots.join('')}</div><div class="legend">${RARITY.map(r => `<span><i style="border-color:${r.col};background:${rgba(r.col, 0.25)}"></i>${NM(r)}</span>`).join('')}</div><div class="adrow"><button class="btn sm adbtn" data-ad="coins">${SVG.play2}${T('adCoins')}</button><button class="btn sm adbtn" data-ad="medkit">${SVG.play2}+${NM(ITEMS.medkit)}</button></div></div><div class="det${s ? ' on' : ''}">${det}</div>`;
     b.querySelectorAll('[data-i]').forEach(e => e.onclick = () => { const i = +e.dataset.i; if (UI.sel === i && i < HOTBAR) { selectSlot(i); } UI.sel = i; ev('click'); UI.renderInv(); });
     b.querySelectorAll('[data-ad]').forEach(e => e.onclick = () => adReward(e.dataset.ad));
@@ -10208,7 +10375,7 @@ const UI = {
     else if (UI.jtab === 'ach') { const n = ACH.filter(a => G.ach && G.ach[a.id]).length; b.innerHTML = `<div class="achsum">${T('achTab')}: <b>${n} / ${ACH.length}</b></div><div class="achs">` + ACH.map(a => { const got = G.ach && G.ach[a.id]; const pr = !got && a.pr ? a.pr() : null; return `<div class="patch ${got ? '' : 'lock'}"><div class="pt">${glyphs(a.ic)}</div><b>${T('a_' + a.id)}</b><small>${T('a_' + a.id + '_d')}${pr ? ' · ' + Math.min(pr[0], pr[1]) + '/' + pr[1] : ''}</small></div>`; }).join('') + '</div>'; }
     else b.innerHTML = QUESTS.map(Q => `<div class="q"><span class="num">${Q.id}.</span><div class="qi">${QICON[Q.t]}</div><div class="qt"><b>${NM(Q)}</b><small>${Q.give ? '+ ' + NM(ITEMS[Q.give]) : '&nbsp;'}</small></div><div class="rw coinline">${SVG.coin}${typeof questReward === 'function' ? questReward(Q) : Q.reward}</div></div>`).join(''); },
   // ---------- trader ----------
-  openTrader(e) { UI.trader = e; UI.$('#tr-name').textContent = T('tt_' + (e.ttype || 'general')) + ' · ' + NM({ ru: e.name[0], en: e.name[1] }); UI.openModal('trader'); },
+  openTrader(e) { UI.trader = e; UI._tradeGuard = performance.now() + 420; UI.$('#tr-name').textContent = T('tt_' + (e.ttype || 'general')) + ' · ' + NM({ ru: e.name[0], en: e.name[1] }); UI.openModal('trader'); },
   renderTrader() { const e = UI.trader; if (!e) return; const s = traderState(e), b = UI.$('#trade .pbody');
     b.innerHTML = `<div class="tcol"><h4><span>${T('goods')}</span><span class="coinline">${T('coins')}: ${SVG.coin}${G.coins}</span></h4>${s.stock.map(id => { const n = buyPack(id), c = ITEMS[id].comes; return `<div class="trow">${UI.slotHTML(id, n)}<div class="nm">${NM(ITEMS[id])}${n > 1 ? ' ×' + n : ''}<small style="color:${RARITY[ITEMS[id].r].col}">${NM(RARITY[ITEMS[id].r])}${c ? ' · +' + c[1] + ' ' + NM(ITEMS[c[0]]) : ''}</small></div><span class="pr coinline">${SVG.coin}${buyPrice(id)}</span><button class="btn sm pri" data-buy="${id}">${T('buy')}</button></div>`; }).join('')}</div>
     <div class="tcol"><h4><span>${T('yourItems')}</span><span class="coinline">${T('budget')}: ${SVG.coin}${s.budget}</span></h4>${G.inv.map((sl, i) => sl ? `<div class="trow">${UI.slotHTML(sl.id, sl.n)}<div class="nm">${NM(ITEMS[sl.id])}<small style="color:${RARITY[ITEMS[sl.id].r].col}">${NM(RARITY[ITEMS[sl.id].r])}</small></div><span class="pr coinline">${SVG.coin}${sellPrice(sl.id)}</span><button class="btn sm" data-sell="${i}">${T('sell')}</button></div>` : '').join('')}</div>`;
@@ -17819,7 +17986,9 @@ function setupInput() {
   zone.addEventListener('pointermove', (e) => { if (e.pointerId === jid) jmove(e); });
   const jend = (e) => { if (e.pointerId !== jid) return; jid = null; Joy.x = Joy.y = 0; Joy.run = false; knob.style.transform = 'translate(-50%,-50%)'; zone.classList.remove('running'); };
   zone.addEventListener('pointerup', jend); zone.addEventListener('pointercancel', jend);
-  document.getElementById('btn-act').addEventListener('pointerdown', (e) => { e.preventDefault(); unlockAudio(); interact(); });
+  const _btnAct = document.getElementById('btn-act');
+  _btnAct.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); unlockAudio(); interact(); });
+  _btnAct.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); });
   const atk = document.getElementById('btn-atk'); let hold = null;
   atk.addEventListener('pointerdown', (e) => { e.preventDefault(); unlockAudio(); if (G.dialog) { UI.closeDialog(); return; } playerAttack(); clearInterval(hold); hold = setInterval(() => playerAttack(), 120); });
   const stop = () => { clearInterval(hold); hold = null; };
@@ -26705,6 +26874,7 @@ const FQF = (() => {
   const _dp = drawPrompt;
   drawPrompt = function (ctx, x, y, label, name) {
     const it = G.prompt;
+    if (it && it.lab === 'dismountHorse') return;
     if (it && RIDE_LAB[it.lab]) {
       const key = it.lab + '|' + (it.e && it.e.id), t = G.t || 0;
       if (key !== hk || t - hl > 0.4) { hk = key; h0 = t; }
@@ -27923,6 +28093,75 @@ const GUN1816 = {
     } catch (err) {}
   }
   V1816.carTick = carTick; V1816.CAR = CAR;
+
+  // 04.10.4: procedural WebAudio horse hoofbeat sound while riding & moving on a horse.
+  // Routes through SND.master so mute, pause, menu, and ad-pause silence it automatically.
+  const HORSE = { on: false, t: 0, step: 0, beats: 0, lx: null, ly: null };
+  function playHoof(stepIdx, fast) {
+    if (!window.SND || !SND.ac || SND.offline || !SND.master) return;
+    const ac = SND.ac;
+    if (ac.state !== 'running') return;
+    const now = ac.currentTime;
+    const pitchMul = [1.0, 0.88, 1.07, 0.83][stepIdx & 3] * (0.96 + Math.random() * 0.08);
+    try {
+      // Short woody/earthy thud (clip-clop body)
+      const osc = ac.createOscillator();
+      const og = ac.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(165 * pitchMul, now);
+      osc.frequency.exponentialRampToValueAtTime(62 * pitchMul, now + 0.048);
+      og.gain.setValueAtTime(0.0001, now);
+      og.gain.linearRampToValueAtTime(fast ? 0.11 : 0.085, now + 0.004);
+      og.gain.exponentialRampToValueAtTime(0.0001, now + 0.055);
+      osc.connect(og); og.connect(SND.master);
+      osc.start(now); osc.stop(now + 0.06);
+
+      // Crisp earth/stone hoof tap (bandpass-filtered short noise burst)
+      const len = Math.max(1, Math.floor(ac.sampleRate * 0.038));
+      const buf = ac.createBuffer(1, len, ac.sampleRate);
+      const ch = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) ch[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.28));
+      const ns = ac.createBufferSource();
+      ns.buffer = buf;
+      const bp = ac.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(760 * pitchMul, now);
+      bp.Q.value = 1.9;
+      const ng = ac.createGain();
+      ng.gain.setValueAtTime(fast ? 0.14 : 0.105, now);
+      ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.04);
+      ns.connect(bp); bp.connect(ng); ng.connect(SND.master);
+      ns.start(now); ns.stop(now + 0.042);
+    } catch (e) {}
+  }
+  function horseTick(dt) {
+    const e = G.mount;
+    const want = !!(e && e.ride === 'horse' && !G.dead && !G.uiOpen && G.started && window.SND && SND.ac && !SND.offline && !(typeof UI !== 'undefined' && UI.muted));
+    if (!want) {
+      HORSE.on = false; HORSE.lx = null; HORSE.ly = null; HORSE.t = 0;
+      return;
+    }
+    if (HORSE.lx == null) { HORSE.lx = e.x; HORSE.ly = e.y; HORSE.t = 0.06; return; }
+    const dist = Math.hypot(e.x - HORSE.lx, e.y - HORSE.ly);
+    HORSE.lx = e.x; HORSE.ly = e.y;
+    const spd = dist / Math.max(dt, 0.001);
+    const moving = spd > 8 && e.anim === 'walk';
+    if (!moving) {
+      HORSE.on = false; HORSE.t = 0.06;
+      return;
+    }
+    HORSE.on = true;
+    HORSE.t -= dt;
+    if (HORSE.t <= 0) {
+      const fast = spd > 65;
+      playHoof(HORSE.step, fast);
+      HORSE.beats++;
+      HORSE.step = (HORSE.step + 1) & 3;
+      const pat = fast ? [0.13, 0.11, 0.14, 0.23] : [0.28, 0.32, 0.28, 0.32];
+      HORSE.t = pat[HORSE.step] * (0.94 + Math.random() * 0.12);
+    }
+  }
+  V1816.horseTick = horseTick; V1816.HORSE = HORSE;
 })();
 
 // ------------------------------------------------------------------ 6. wrecks
@@ -28207,7 +28446,7 @@ function grenPos(g) { const k = Math.min(1, g.t / g.T), x = lerp(g.gx0, g.tx, k)
     const r = _upd.apply(this, arguments);
     try {
       const d = clamp(dt || 0, 0, 0.1);
-      V1816.engTick(d); V1816.carTick(d); cageTick(d); grenadeTick(d);
+      V1816.engTick(d); V1816.carTick(d); V1816.horseTick(d); cageTick(d); grenadeTick(d);
       if (G.scene === WORLD && G.player && !G.dead && (scanT -= d) <= 0) { scanT = 0.5;
         for (const w of wrecksNear(G.player.x, G.player.y, 160)) if (!seen.has(w.id) && Math.hypot(w.x - G.player.x, w.y - G.player.y) < 230) {
           seen.add(w.id); const any = w.parts.some(p => p.lid && !G.wrecks[p.lid]);
@@ -36338,7 +36577,7 @@ const PGRooms=(()=>{
     }
   }
   function cavern(m,S){
-    const W=S.gw,H=S.gh,a=S.solid,C=CELL;
+    const W=S.gw,H=S.gh,a=S.wallSolid||S.solid,C=CELL;
     const solid=(x,y)=>x<0||y<0||x>=W||y>=H||!!a[y*W+x];
     const hsh=(i,j)=>(((i*73856093)^(j*19349663)^((i+17)*(j+31)*83492791))>>>0);
     const rock=[0x6a7380,0x5c6570,0x747e8a,0x535c68,0x68727c,0x4c5560];
@@ -36457,7 +36696,7 @@ const PGRooms=(()=>{
         if(solid(i,j))continue;
         const d=dist[j*W+i],hs=hsh(i+11,j+19);
         const x=i*C+C/2,y=j*C+C/2;
-        if(d<=2&&hs%17===0&&!blocked(x,y,14)){
+        if(d<=2&&hs%17===0&&!blocked(x,y,24)){
           const h=5+(hs>>>3)%8,w=2.4+(hs>>>6)%3;
           m.box(x,y,h*.22,w*1.7,w*1.6,h*.44,rock[hs%rock.length]);
           m.box(x+.3,y-.2,h*.58,w*1.05,w,h*.36,rock[(hs+2)%rock.length]);
@@ -36506,23 +36745,7 @@ const PGRooms=(()=>{
       }
       if(!nx&&!ny)continue;
       const wx=s.x+nx*Math.max(0,bd-1)*C,wy=s.y+ny*Math.max(0,bd-1)*C;
-      if(s.nearExit<220&&frames<3||frames<5&&s.hs%3===0){
-        // Timber support: two posts against opposite walls if the span is a corridor, else one wall post and a beam.
-        const px=wx-nx*2.2,py=wy-ny*2.2;
-        if(!blocked(px,py,12)){
-          m.box(px,py,22,3.2,3.2,44,wood);
-          m.box(px,py,43.2,4.2,4.2,2.2,woodD);
-          m.box(px-ny*7,py+nx*7,45.2,Math.abs(nx)>Math.abs(ny)?3.4:16,Math.abs(ny)>Math.abs(nx)?3.4:16,2.6,woodL);
-          if(s.hs%2===0){
-            m.box(px+3.5,py+2.2,4,6,5,7,0x7a5230);
-            m.box(px+3.5,py+2.2,7.6,6.3,5.3,1.1,woodD);
-          }else{
-            m.hull(px-3,py+2,0,3.2,3.2,8,0x5c4634,1,8);
-            m.hull(px-3,py+2,7.2,3.4,3.4,1,0x3a3028,1,8);
-          }
-          frames++;placed.push({x:s.x,y:s.y});
-        }
-      }
+      // 04.10.4: narrow interior cave pillars/timber posts removed so cave chests and paths stay completely clear.
       if(torches<9&&farEnough(wx,wy,28)){
         const tx=wx-nx*1.6,ty=wy-ny*1.6;
         addTorch(tx,ty,26+(s.hs%3)*2);
@@ -38486,7 +38709,8 @@ const PG3D = (()=>{
       if(G.mount&&m.crouch)paintButtons();
       const a=G.prompt;
       const fuel=G.mount&&G.mount.ride==='car'?'  ·  '+Math.round((G.mount.fuel||0)*100)+'%':'';
-      const label=f?(f.bit?T('fishBite'):'…'):a?((G.touchMode?'':'E  ·  ')+T(a.lab)+(a.e&&a.e.name?'  ·  '+a.e.name[LANG==='ru'?0:1]:'')+fuel):'';
+      const hideLab=a&&a.lab==='dismountHorse';
+      const label=f?(f.bit?T('fishBite'):'…'):(a&&!hideLab)?((G.touchMode?'':'E  ·  ')+T(a.lab)+(a.e&&a.e.name?'  ·  '+a.e.name[LANG==='ru'?0:1]:'')+fuel):'';
       tip.classList.toggle('behind',cam.body);
       aim.classList.toggle('behind',cam.body);
       const integrity=piece&&PGDamage.hp(piece.r)<piece.r.hp?Math.ceil(100*PGDamage.hp(piece.r)/piece.r.hp)+'%':'';
@@ -39226,17 +39450,22 @@ const PGLife=(()=>{
     ['Джойстик слева', 'идти; отклонить до края — бег'],
     ['Провести по экрану', 'осмотреться'],
     ['Кнопка атаки', 'удар / выстрел / использовать предмет'],
-    ['Кнопка действия', 'открыть, поговорить, подобрать'],
-    ['Кнопки слева', 'камера, прыжок, присесть'],
+    ['Кнопка E', 'открыть, поговорить, подобрать, сесть / слезть'],
+    ['Кнопка камеры слева', 'вид от первого / третьего лица'],
+    ['Кнопки справа', 'прыжок и присесть'],
   ] : [
     ['Left joystick', 'move; push to the edge to run'],
     ['Drag on screen', 'look around'],
     ['Attack button', 'attack / shoot / use item'],
-    ['Action button', 'open, talk, pick up'],
-    ['Left buttons', 'camera, jump, crouch'],
+    ['E button', 'open, talk, pick up, mount / dismount'],
+    ['Camera button (left)', 'first / third person view'],
+    ['Right buttons', 'jump and crouch'],
   ];
+  function isTouchControls() {
+    return !!(G.touchMode || document.documentElement.classList.contains('pgw-android') || window.PGWAndroid || document.body.classList.contains('touch'));
+  }
   function controlsHTML() {
-    const rows = (G.touchMode ? touchBinds().concat(binds().slice(9)) : binds());
+    const rows = (isTouchControls() ? touchBinds() : binds());
     return `<div id="pg-controls"><h5>${RU() ? 'Управление' : 'Controls'}</h5><div class="cg">` +
       rows.map(([k, v]) => `<kbd>${k}</kbd><span>${v}</span>`).join('') + '</div></div>';
   }
@@ -39679,6 +39908,77 @@ window.PGPreview499 = PGPreview499;
   }
   const uf = UI.frame.bind(UI);
   UI.frame = function () { const r = uf.apply(UI, arguments); frame(); return r; };
+})();
+
+
+// ===== Android RuStore monetization overrides (no-op outside Android native bridge) =====
+(function () {
+  if (!window.PGW_FLAVOR) return;
+  const PAID = !!window.PGW_PAID;
+  const HOME_COST = 200, REVIVE_COST = PAID ? 10 : 1000;
+
+  if (PAID) {
+    Object.assign(STR.ru, {
+      reviveCoin: `Возродиться с вещами за ${REVIVE_COST} монет`, reviveCoinNeed: `Нужно ${REVIVE_COST} монет`, reviveCoinOk: `Возрождение за ${REVIVE_COST} монет`,
+      pgwHomeNeed: `Телепорт домой стоит ${HOME_COST} монет`, pgwHomeOk: `Вы дома · −${HOME_COST} монет`,
+    });
+    Object.assign(STR.en, {
+      reviveCoin: `Revive with your items for ${REVIVE_COST} coins`, reviveCoinNeed: `You need ${REVIVE_COST} coins`, reviveCoinOk: `Revived for ${REVIVE_COST} coins`,
+      pgwHomeNeed: `Teleporting home costs ${HOME_COST} coins`, pgwHomeOk: `You are home · −${HOME_COST} coins`,
+    });
+  } else {
+    Object.assign(STR.ru, { reviveCoin: `Возродиться за ${REVIVE_COST} монет`, reviveCoinNeed: `Нужно ${REVIVE_COST} монет`, reviveCoinOk: `Возрождение за ${REVIVE_COST} монет` });
+    Object.assign(STR.en, { reviveCoin: `Revive for ${REVIVE_COST} coins`, reviveCoinNeed: `You need ${REVIVE_COST} coins`, reviveCoinOk: `Revived for ${REVIVE_COST} coins` });
+  }
+
+  reviveWithCoins = function () {
+    if (typeof packDiff === 'function' && packDiff() === 'hardcore') { UI.toast(T('hcDied'), 'red'); return false; }
+    if ((G.coins || 0) < REVIVE_COST) { UI.toast(T('reviveCoinNeed'), 'red'); ev('deny'); return false; }
+    G.coins -= REVIVE_COST;
+    if (!applyRevive()) { G.coins += REVIVE_COST; return false; }
+    UI.toast(T('reviveCoinOk'), 'gold'); return true;
+  };
+  UI.syncReviveCoin = function () {
+    const b = UI.$('#d-revive-coin'); if (!b) return;
+    const ok = (G.coins || 0) >= REVIVE_COST, hc = typeof packDiff === 'function' && packDiff() === 'hardcore';
+    b.classList.toggle('off', !ok); if (PAID) b.classList.add('pri'); b.style.display = hc ? 'none' : '';
+    const sm = b.querySelector('small'); if (sm) sm.textContent = ok || hc ? '' : T('reviveCoinNeed');
+  };
+  if (!PAID) return;
+
+  const st = document.createElement('style');
+  st.textContent = '#b-ad,#d-revive,[data-ad],.adrow,#wh-ad{display:none!important}' +
+    '#b-home .pgw-cost{display:inline-flex;align-items:center;gap:.15em;opacity:.95;font-weight:700}#b-home .pgw-cost .ic,#b-home .pgw-cost svg{width:1.05em;height:1.05em}';
+  document.head.appendChild(st);
+
+  reviveWithAd = async function () { return reviveWithCoins(); };
+
+  const _adReward = adReward;
+  adReward = async function (kind) {
+    if (kind !== 'home') return;
+    const busy = homeAdBusy(); if (busy) { UI.toast(T(busy), ''); ev('deny'); return; }
+    if (!WG.home || !WG.home.b) { UI.toast(T('adFail'), 'red'); return; }
+    if ((G.coins || 0) < HOME_COST) { UI.toast(T('pgwHomeNeed'), 'red'); ev('deny'); return; }
+    G.coins -= HOME_COST; ev('coin');
+    await UI.fade(() => goHome());
+    UI.toast(T('pgwHomeOk'), 'gold'); ev('open', G.player.x, G.player.y); UI.refresh(); saveSoon();
+  };
+  void _adReward;
+
+  function dressHome() {
+    const hb = UI.$ && UI.$('#b-home'); if (!hb || hb._pgw) return; hb._pgw = 1;
+    const ic = hb.querySelector('svg, .ic'); if (ic) ic.remove();
+    hb.insertAdjacentHTML('beforeend', `<small class="pgw-cost">${SVG.coin}${HOME_COST}</small>`);
+  }
+  const _frame = UI.frame.bind(UI);
+  UI.frame = function () {
+    const r = _frame.apply(UI, arguments);
+    const hb = UI.$('#b-home');
+    if (hb) { dressHome(); hb.classList.toggle('cd', (G.coins || 0) < HOME_COST || !!homeAdBusy()); }
+    return r;
+  };
+
+  wheelAdReady = function () { return false; };
 })();
 </script>
 </body>
