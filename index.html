@@ -6061,11 +6061,43 @@ function makeVillage(i, j) {
   if (V.farm) { const F = V.farm; V.pets.push({ key: 'cow', x: F.x + F.w - 60, y: F.y + F.h / 2 + 10, wander: 24, pen: { x: F.x + 206, y: F.y + 10, w: F.w - 216, h: F.h - 20 } }); }
   if (V.camp) { V.pets.push({ key: 'dog', x: V.camp.x + 34, y: V.camp.y + 30, sit: 1 }); }
   const cb = V.buildings[V.buildings.length - 1]; if (cb) V.pets.push({ key: 'cat', x: cb.x + cb.door + 26, y: cb.y + cb.h + 14, sit: 1 });
-  V.r = 560; return V;
+  let maxR = 560;
+  for (const b of V.buildings) {
+    const bx = Math.max(Math.abs(b.x - cx), Math.abs(b.x + b.w - cx));
+    const by = Math.max(Math.abs(b.y - cy), Math.abs(b.y + b.h - cy));
+    maxR = Math.max(maxR, Math.hypot(bx, by) + 48);
+  }
+  if (V.farm) {
+    const fx = Math.max(Math.abs(V.farm.x - cx), Math.abs(V.farm.x + V.farm.w - cx));
+    const fy = Math.max(Math.abs(V.farm.y - cy), Math.abs(V.farm.y + V.farm.h - cy));
+    maxR = Math.max(maxR, Math.hypot(fx, fy) + 40);
+  }
+  V.r = Math.ceil(maxR); return V;
 }
 const VNAMES = [['Заречье', 'Zarechye'], ['Сосновка', 'Sosnovka'], ['Берёзово', 'Beryozovo'], ['Глухово', 'Glukhovo'], ['Ольховка', 'Olkhovka'], ['Каменка', 'Kamenka'], ['Тихий Бор', 'Quiet Pines'], ['Ручьи', 'Ruchyi'], ['Яблоново', 'Yablonovo'], ['Луговое', 'Lugovoye'], ['Вешки', 'Veshki'], ['Красный Яр', 'Red Ravine']];
 function villagesNear(x, y, rad = 700) { const out = []; const i0 = Math.round(x / RS), j0 = Math.round(y / RS); for (let j = j0 - 1; j <= j0 + 1; j++) for (let i = i0 - 1; i <= i0 + 1; i++) { if (Math.abs(x - i * RS) > rad + 400 || Math.abs(y - j * RS) > rad + 400) continue; const v = village(i, j); if (v && Math.hypot(v.x - x, v.y - y) < rad + v.r) out.push(v); } return out; }
-function villageBlock(x, y, pad) { const i = Math.round(x / RS), j = Math.round(y / RS); if (Math.abs(x - i * RS) > 900 || Math.abs(y - j * RS) > 900) return 0; const v = village(i, j); if (!v) return 0; const d = Math.hypot(x - v.x, y - v.y); return d < v.r + pad ? 1 - d / (v.r + pad) * 0.6 : 0; }
+function villageBlock(x, y, pad) { const i = Math.round(x / RS), j = Math.round(y / RS); if (Math.abs(x - i * RS) > 1300 || Math.abs(y - j * RS) > 1300) return 0; const v = village(i, j); if (!v) return 0; const d = Math.hypot(x - v.x, y - v.y); return d < v.r + pad ? 1 - d / (v.r + pad) * 0.6 : 0; }
+// 04.10.6: exact footprint check against every building (village houses, home cabin, wild cabins, factory), including cross-chunk buildings.
+function buildingBlock(x, y, pad = 0) {
+  const p = Math.max(0, pad), front = p + 10;
+  const hit = (b) => b && x >= b.x - p && x <= b.x + b.w + p && y >= b.y - p && y <= b.y + b.h + front;
+  if (WG.home && hit(WG.home.b)) return true;
+  if (typeof G !== 'undefined' && G.finalQ && typeof FAC !== 'undefined') {
+    const f = G.finalQ;
+    if (Number.isFinite(f.x) && Number.isFinite(f.y) && x >= f.x - FAC.W / 2 - p && x <= f.x + FAC.W / 2 + p && y >= f.y - FAC.D - p && y <= f.y + front) return true;
+  }
+  const vs = villagesNear(x, y, 950);
+  for (let k = 0; k < vs.length; k++) {
+    const bs = vs[k].buildings;
+    for (let m = 0; m < bs.length; m++) if (hit(bs[m])) return true;
+  }
+  const cx = Math.floor(x / CS), cy = Math.floor(y / CS);
+  for (let j = cy - 1; j <= cy + 1; j++) for (let i = cx - 1; i <= cx + 1; i++) {
+    const s = site(i, j);
+    if (s && s.type === 'cabin' && hit(s.b)) return true;
+  }
+  return false;
+}
 WG.vNear = (x, y) => villageBlock(x, y, 0) > 0;
 
 // ---------- sites per chunk outside villages: caves, cabins, camps, surface boss lairs ----------
@@ -6160,7 +6192,7 @@ function nearestHuntSite(x, y, rad = 5000) {
 
 // ---------- scatter grids (trees, rocks, bushes, decor) ----------
 // blocked: land that must stay clear (water + shore, roads, villages, sites)
-function blocked(x, y, pad = 0) { if (typeof isSwamp === 'function' && isSwamp(x, y)) return true; if (waterV(x, y) > -0.03 - pad * 0.002) return true; if (roadDist(x, y) < ROAD_HW + 10 + pad) return true; if (villageBlock(x, y, pad)) return true; if (siteBlock(x, y, pad)) return true; if (WG.spawn && Math.hypot(x - WG.spawn[0], y - WG.spawn[1]) < 40) return true; if (WG.tower && Math.hypot(x - WG.tower.x, y - WG.tower.y) < 170 + pad) return true; if (WG.home && inHomeArea(x, y, pad)) return true; return false; }
+function blocked(x, y, pad = 0) { if (buildingBlock(x, y, Math.max(0, pad))) return true; if (typeof isSwamp === 'function' && isSwamp(x, y)) return true; if (waterV(x, y) > -0.03 - pad * 0.002) return true; if (roadDist(x, y) < ROAD_HW + 10 + pad) return true; if (villageBlock(x, y, pad)) return true; if (siteBlock(x, y, pad)) return true; if (WG.spawn && Math.hypot(x - WG.spawn[0], y - WG.spawn[1]) < 40) return true; if (WG.tower && Math.hypot(x - WG.tower.x, y - WG.tower.y) < 170 + pad) return true; if (WG.home && inHomeArea(x, y, pad)) return true; return false; }
 // enumerate jittered grid points in a rect: fn(x, y, h1, h2)
 function scatter(grid, k, x0, y0, x1, y1, fn) {
   for (let b = Math.floor(y0 / grid); b <= Math.floor(y1 / grid); b++) for (let a = Math.floor(x0 / grid); a <= Math.floor(x1 / grid); a++) {
@@ -6177,7 +6209,7 @@ function* scatterSteps(grid, k, x0, y0, x1, y1, fn) {
 }
 function treesIn(x0, y0, x1, y1, out) { PGStream.run(treeSteps(x0, y0, x1, y1, out)); }
 function* treeSteps(x0, y0, x1, y1, out) {
-  yield* scatterSteps(30, 20, x0, y0, x1, y1, (x, y, h1, h2) => { const b = biome(x, y); const p = 0.025 + b.forest * 0.62 * (1 - b.rocky * 0.6); if (h1 > p) return; if (blocked(x, y, 4) || (typeof swampNear === 'function' && swampNear(x, y, 22))) return;
+  yield* scatterSteps(30, 20, x0, y0, x1, y1, (x, y, h1, h2) => { const b = biome(x, y); const p = 0.025 + b.forest * 0.62 * (1 - b.rocky * 0.6); if (h1 > p) return; if (buildingBlock(x, y, 18) || blocked(x, y, 4) || (typeof swampNear === 'function' && swampNear(x, y, 22))) return;
     const pine = h2 < (b.t > 0.5 ? 0.8 : b.autumn > 0.5 ? 0.25 : 0.5); out.push({ kind: pine ? 'pine' : 'leaf', i: (h2 * 997 | 0) % 5, x, y }); });
 }
 
@@ -6198,7 +6230,7 @@ function pickSpawn(seed) {
 <script>
 'use strict';
 // ===== Chunk builder + cache: objects, collision grid, interactables, spawns, lights and the painted ground of one 512x512 chunk =====
-const CH = { map: new Map(), max: 16 };
+const CH = { map: new Map(), max: 25 };
 const ckey = (cx, cy) => cx + ',' + cy;
 function getChunk(cx, cy) { return CH.map.get(ckey(cx, cy)); }
 function chunkAt(x, y) { return CH.map.get(ckey(Math.floor(x / CS), Math.floor(y / CS))); }
@@ -6302,13 +6334,13 @@ function* chunkSteps(cx, cy) { CH.built = (CH.built || 0) + 1; const due = PGStr
   yield* scatterSteps(66, 40, X0 - M, Y0 - M, X0 + CS + M, Y0 + CS + M, (x, y, h1, h2) => { const b = biome(x, y); if (h1 > 0.05 + b.forest * 0.14) return; if (blocked(x, y, 2)) return; prop(ENV.bushes[(h2 * 3) | 0], x, y, { r: 6, sway: 0.4, berry: h2 > 0.33 && h2 < 0.66 }); });
   yield* scatterSteps(150, 50, X0 - M, Y0 - M, X0 + CS + M, Y0 + CS + M, (x, y, h1, h2) => { const b = biome(x, y); if (h1 > 0.05 + b.forest * 0.3) return; if (blocked(x, y, 6)) return; if (h2 < 0.6) prop(ENV.stump, x, y, { r: 6 }); else prop(ENV.log, x, y, { rect: [-15, -6, 30, 6] }); });
   // ---- non-colliding decor (anchor inside only)
-  yield* scatterSteps(22, 60, X0, Y0, X0 + CS, Y0 + CS, (x, y, h1, h2) => { if (h1 > 0.42) return; if (blocked(x, y, -8) || (typeof swampNear === 'function' && swampNear(x, y, 18)) || waterV(x, y) > -0.03 || roadDist(x, y) < ROAD_HW + 10) return; const b = biome(x, y);
+  yield* scatterSteps(22, 60, X0, Y0, X0 + CS, Y0 + CS, (x, y, h1, h2) => { if (h1 > 0.42) return; if (buildingBlock(x, y, 6) || blocked(x, y, -8) || (typeof swampNear === 'function' && swampNear(x, y, 18)) || waterV(x, y) > -0.03 || roadDist(x, y) < ROAD_HW + 10) return; const b = biome(x, y);
     if (h2 < 0.42) prop(ENV.tufts[(h2 * 11.9) | 0 % 5], x, y, { shadow: 0, sway: 1.4, k: 'tuft' });
     else if (h2 < 0.6 && b.forest < 0.6) prop(ENV.flowers[((h2 - 0.42) * 33) | 0 % 6], x, y, { shadow: 0, sway: 0.6, k: 'tuft' });
     else if (h2 < 0.82) prop(ENV.tallGrass[((h2 - 0.6) * 13.6) | 0 % 3], x, y, { shadow: 0, sway: 1.2, k: 'tuft' });
     else prop(ENV.pebbles[((h2 - 0.82) * 16.6) | 0 % 3], x, y, { k: 'decal', shadow: 0 }); });
   // ---- mushrooms (pickable, forest)
-  yield* scatterSteps(84, 70, X0, Y0, X0 + CS, Y0 + CS, (x, y, h1, h2) => { const b = biome(x, y); if (h1 > b.forest * 0.3) return; if (blocked(x, y, 0)) return; const id = 'm' + Math.round(x) + '_' + Math.round(y); const o = prop(ENV.mush[h2 < 0.5 ? 0 : 1], x, y, { shadow: 0, mush: id }); c.inter.push({ k: 'mush', id, o, x, y, lab: 'pick' }); });
+  yield* scatterSteps(84, 70, X0, Y0, X0 + CS, Y0 + CS, (x, y, h1, h2) => { const b = biome(x, y); if (h1 > b.forest * 0.3) return; if (buildingBlock(x, y, 6) || blocked(x, y, 0)) return; const id = 'm' + Math.round(x) + '_' + Math.round(y); const o = prop(ENV.mush[h2 < 0.5 ? 0 : 1], x, y, { shadow: 0, mush: id }); c.inter.push({ k: 'mush', id, o, x, y, lab: 'pick' }); });
   // ---- shore: reeds, lilies, ripples
   // reeds stay out of bogs (the pool painter already draws a short rim); do not plant tall grass props on the edge
   yield* scatterSteps(15, 80, X0, Y0, X0 + CS, Y0 + CS, (x, y, h1, h2) => { const v = wAt(x, y); if (v < -0.022 || v > 0.006 || h1 > 0.55) return; if (roadDist(x, y) < ROAD_HW + 14) return; prop(ENV.reeds[(h2 * 3) | 0], x, y + 4, { shadow: 0, sway: 1 }); });
@@ -9084,7 +9116,10 @@ function resetProgress() { PGVault.reset(); try { localStorage.removeItem(SAVE_K
 // ===== Main update: time of day, chunk streaming, entities, particles, ambience =====
 function viewRect(pad) { const c = G.cam, p = G.player; if (c && c.w > 10) return [c.x - pad, c.y - pad, c.x + c.w + pad, c.y + c.h + pad]; return [p.x - 400 - pad, p.y - 300 - pad, p.x + 400 + pad, p.y + 300 + pad]; }
 function preloadChunks(sync) {
-  if (G.scene !== WORLD) return; const p = G.player;
+  if (G.scene !== WORLD) return;
+  const inMenu = !G.started;
+  const H = inMenu && typeof WG !== 'undefined' && WG.home && WG.home.b;
+  const p = H ? { x: H.x + H.w / 2, y: H.y + H.h / 2 } : G.player;
   const cold = !getChunk(Math.floor(p.x / CS), Math.floor(p.y / CS)); // 4.10.0: a teleport loads its surroundings at once, walking and driving stream them in slices
   if (sync && G.cam) { G.cam.x = p.x - G.cam.w/2; G.cam.y = p.y - G.cam.h/2; }
   const vr = sync ? [p.x - 700, p.y - 500, p.x + 700, p.y + 500] : viewRect(300);
@@ -9095,8 +9130,8 @@ function preloadChunks(sync) {
   if (sync) for (let j = Math.min(pcy - 1, Math.floor(pf[1] / CS)); j <= Math.max(pcy + 1, Math.floor(pf[3] / CS)); j++) for (let i = Math.min(pcx - 1, Math.floor(pf[0] / CS)); i <= Math.max(pcx + 1, Math.floor(pf[2] / CS)); i++) { const c = getChunk(i, j); if (c) { c.used = performance.now(); continue; } const d = Math.hypot((i + 0.5) * CS - p.x, (j + 0.5) * CS - p.y); if (d < bd) { bd = d; best = [i, j]; } }
   if (best) ensureChunk(best[0], best[1]);
   preloadBig(sync);
-  // LRU eviction, never inside the prefetch area (otherwise it would rebuild what it just dropped)
-  if (CH.map.size > CH.max) { const inPf = (c) => ((c.cx + 1) * CS > pf[0] && c.cx * CS < pf[2] && (c.cy + 1) * CS > pf[1] && c.cy * CS < pf[3]) || PGStream.keeps(c, p) || bigChunkNear(c, BIG_PAD);
+  // LRU eviction, never inside the prefetch area (otherwise it would rebuild what it just dropped); never evict during main menu panorama
+  if (!inMenu && CH.map.size > CH.max) { const inPf = (c) => ((c.cx + 1) * CS > pf[0] && c.cx * CS < pf[2] && (c.cy + 1) * CS > pf[1] && c.cy * CS < pf[3]) || PGStream.keeps(c, p) || bigChunkNear(c, BIG_PAD);
     const arr = [...CH.map.values()].filter(c => !inPf(c) && !(Math.abs(c.cx - pcx) <= 1 && Math.abs(c.cy - pcy) <= 1)).sort((a, b) => a.used - b.used);
     for (let k = 0; k < arr.length && CH.map.size > CH.max; k++) CH.map.delete(ckey(arr[k].cx, arr[k].cy)); }
 }
@@ -10143,7 +10178,7 @@ const KIT = {
 </script>
 <script>
 'use strict';
-const GAME_VER = '4.10.5';
+const GAME_VER = '4.10.6';
 // ===== DOM UI: HUD, objectives, compass, hotbar, inventory, journal, trader, bestiary, settings, menu, welcome, death screen =====
 const SVG = { food: ico('meat'), play2: ico('tv'), shield: ico('shield', 'shield'), bag: ico('bag'), book: ico('book'), skull: ico('skull'), gear: ico('gear'), sndOn: ico('sndOn'), sndOff: ico('sndOff'), pause: ico('pause'), play: ico('play'),
   heart: ico('heart'), coin: ico('coin', 'coin'), ammo: ico('ammo', 'ammo'), trash: ico('trash'), signal: ico('signal'), sword: ico('knife'), moon: ico('moon'), sun: ico('sun'), hand: ico('hand'), star: ico('star'), close: ico('close'), map: ico('map'), skill: ico('skill'), wheel: ico('wheel') };
@@ -11198,15 +11233,27 @@ function updateRideIdle(e, dt, p) {
   if (e.ride === 'horse' && e.wander) wander(e, dt, 18);
   else { e.anim = 'idle'; e.at += dt * 2; }
 }
+function initMountAng(e) {
+  if (e._ang == null) {
+    e._ang = e.dir === 'side' ? (e.flip ? -Math.PI / 2 : Math.PI / 2) : e.dir === 'down' ? Math.PI : 0;
+  }
+  e._spd = 0; e._steer = 0; e._lean = 0; e._dyaw = 0;
+  if (typeof PG3D !== 'undefined' && PG3D.pose) {
+    const pose = PG3D.pose();
+    if (pose) pose.yaw = e._ang;
+  }
+}
 function mountRide(e) {
   if (!e || e.dead) return;
   if (e.ride === 'car') {
     if ((e.fuel || 0) <= 0) { UI.toast(T('noFuel'), 'red'); ev('deny'); return; }
+    initMountAng(e);
     G.mount = e; G.player.x = e.x; G.player.y = e.y; G.player.anim = 'sit'; ev('open');
   } else if (e.ride === 'horse') {
     if (!invHas('saddle')) { UI.toast(T('needSaddle'), 'red'); ev('deny'); return; }
     if (!invHas('hay')) { UI.toast(T('needHay'), 'red'); ev('deny'); return; }
     invTake('hay', 1);
+    initMountAng(e);
     G.mount = e; G.player.x = e.x; G.player.y = e.y + 1; G.player.anim = 'sit'; ev('roar', e.x, e.y, { key: 'horse' });
   }
   if (typeof G !== 'undefined') G.camSnap = 1;
@@ -11226,21 +11273,109 @@ function refuelCar(e) {
   invTake('petrol', 1); e.fuel = 1; ev('equip'); UI.toast(T('refueled'), 'green'); saveSoon(); UI.refresh(); return true;
 }
 
+// 04.10.6: realistic vehicle & mount physics (Ackermann car, nimble leaning motorcycle, inertial horseback riding — zero sideways crabbing)
 function updateMount(dt, inp) {
   const e = G.mount, p = G.player; if (!e) return false;
-  if (G.dialog || G.uiOpen) inp = { x: 0, y: 0 };
-  let ix = inp.x, iy = inp.y, len = Math.hypot(ix, iy);
-  const isCar = e.ride === 'car';
-  const sp = isCar ? playerRunSp() * 2 : playerRunSp();
+  if (G.dialog || G.uiOpen) inp = { x: 0, y: 0, run: false };
+  if (e._ang == null) initMountAng(e);
+  const isCar = e.ride === 'car', isMoto = e.key === 'moto', isHorse = e.ride === 'horse';
+  const baseSp = playerRunSp();
   const free = isCar ? carFree : horseFree;
-  if (isCar && (e.fuel || 0) <= 0) { if (len > 0.15) UI.toast(T('noFuel'), 'red'); len = 0; }
-  if (len > 0.15) {
-    ix /= Math.max(1, len); iy /= Math.max(1, len);
-    const m = moveRide(e, ix * sp * dt, iy * sp * dt, free);
-    faceTo(e, ix, iy); e.anim = 'walk'; e.run = true; e.at += dt * (isCar ? 8 : 14);
-    if (isCar && m > 0) e.fuel = Math.max(0, (e.fuel || 0) - dt / 48);
-    if (isCar && e.fuel <= 0) { e.fuel = 0; UI.toast(T('noFuel'), 'red'); }
-  } else { e.anim = 'idle'; e.at += dt * 2; }
+  const rawThrottle = clamp(-(inp.y || 0), -1, 1);
+  const rawSteer = clamp(inp.x || 0, -1, 1);
+  const throttle = Math.abs(rawThrottle) > 0.08 ? rawThrottle : 0;
+  const steerIn = Math.abs(rawSteer) > 0.08 ? rawSteer : 0;
+  let v = e._spd || 0, steer = e._steer || 0, lean = e._lean || 0, dyaw = 0;
+  const hasFuel = !isCar || (e.fuel || 0) > 0;
+  if (isCar && !hasFuel && throttle !== 0) {
+    e._noFuelT = (e._noFuelT || 0) - dt;
+    if (e._noFuelT <= 0) { UI.toast(T('noFuel'), 'red'); e._noFuelT = 2.0; }
+  }
+
+  if (isHorse) {
+    // Organic riding feel: walk -> trot -> gallop with inertia, can pivot smoothly on hooves, zero sideways strafing
+    const wantRun = !!(inp.run || throttle > 0.85);
+    const maxFwd = baseSp * (wantRun ? 1.24 : 0.92) * Math.max(0.35, Math.abs(throttle) || 1);
+    const maxRev = baseSp * 0.34;
+    if (throttle > 0) {
+      const target = maxFwd * throttle;
+      v += Math.sign(target - v) * Math.min(Math.abs(target - v), (target > v ? 145 : 190) * dt);
+    } else if (throttle < 0) {
+      if (v > 6) v = Math.max(0, v - 230 * dt);
+      else v = Math.max(-maxRev, v + throttle * 110 * dt);
+    } else {
+      const dec = 280 * dt;
+      v = Math.abs(v) <= dec ? 0 : v - Math.sign(v) * dec;
+    }
+    const turnRate = steerIn * (1.85 + 0.9 * Math.min(1, Math.abs(v) / 60));
+    dyaw = turnRate * dt;
+    e._ang += dyaw;
+    steer += (steerIn * 0.45 - steer) * (1 - Math.exp(-10 * dt));
+    lean += (clamp(turnRate * Math.min(1, Math.abs(v) / 90) * 0.09, -0.14, 0.14) - lean) * (1 - Math.exp(-8 * dt));
+  } else {
+    // Car (Ackermann) or Motorcycle (nimble bicycle + bank lean): CANNOT move sideways, CANNOT spin at 0 speed
+    const maxFwd = baseSp * (isMoto ? 2.35 : 2.15);
+    const maxRev = baseSp * (isMoto ? 0.38 : 0.72);
+    const accel = isMoto ? 215 : 140;
+    const revAccel = isMoto ? 65 : 95;
+    const brakeDec = isMoto ? 360 : 310;
+    const coastDec = isMoto ? 48 : 56;
+    const maxSteer = isMoto ? 0.70 : 0.62;
+    const wb = isMoto ? 22 : 34;
+
+    if (hasFuel && throttle > 0) {
+      if (v < -4) v = Math.min(0, v + brakeDec * dt);
+      else v = Math.min(maxFwd, v + throttle * accel * dt);
+    } else if (hasFuel && throttle < 0) {
+      if (v > 4) v = Math.max(0, v - brakeDec * dt);
+      else v = Math.max(-maxRev, v + throttle * revAccel * dt);
+    } else {
+      const dec = (coastDec + Math.abs(v) * 0.24) * dt;
+      v = Math.abs(v) <= dec ? 0 : v - Math.sign(v) * dec;
+    }
+
+    // Smooth front-wheel steering with speed-dependent damping & caster self-centering
+    const speedDamp = 1 / (1 + (isMoto ? 0.0022 : 0.0032) * Math.abs(v));
+    const targetSteer = steerIn * maxSteer * speedDamp;
+    const steerRate = steerIn !== 0 ? (isMoto ? 5.2 : 3.8) : (isMoto ? 6.8 : 5.4) * (0.65 + 0.6 * Math.min(1, Math.abs(v) / 80));
+    const sd = targetSteer - steer;
+    steer += Math.sign(sd) * Math.min(Math.abs(sd), steerRate * dt);
+
+    // Bicycle kinematics: heading only rotates proportional to longitudinal speed!
+    let yawRate = 0;
+    if (Math.abs(v) > 0.5) {
+      yawRate = (v / wb) * Math.tan(steer);
+      dyaw = yawRate * dt;
+      e._ang += dyaw;
+    }
+    const targetLean = isMoto
+      ? clamp(yawRate * (v / 135) * 0.44, -0.44, 0.44)
+      : clamp(-yawRate * (v / 190) * 0.08, -0.10, 0.10);
+    lean += (targetLean - lean) * (1 - Math.exp(-(isMoto ? 9.5 : 8) * dt));
+  }
+
+  // Strictly longitudinal displacement along vehicle heading (ZERO sideways crabbing!)
+  const fx = Math.sin(e._ang), fy = -Math.cos(e._ang);
+  let moved = 0;
+  if (Math.abs(v) > 0.05) {
+    const dx = fx * v * dt, dy = fy * v * dt, wantDist = Math.hypot(dx, dy);
+    moved = moveRide(e, dx, dy, free);
+    if (wantDist > 0.05 && moved < wantDist * 0.45) {
+      v *= 0.35; // gentle wall impact damping instead of retaining phantom speed
+    }
+    if (isCar && moved > 0) {
+      e.fuel = Math.max(0, (e.fuel || 0) - dt / 48);
+      if (e.fuel <= 0) { e.fuel = 0; UI.toast(T('noFuel'), 'red'); }
+    }
+  }
+
+  e._spd = v; e._steer = steer; e._lean = lean; e._dyaw = dyaw;
+  faceTo(e, fx, fy);
+  const moving = Math.abs(v) > 4;
+  e.anim = moving ? 'walk' : 'idle';
+  e.run = isHorse ? v > baseSp * 0.85 : moving;
+  e.at += dt * (moving ? (isCar ? 8 + Math.abs(v) * 0.04 : 4 + Math.abs(v) * 0.14) : 2);
+
   p.x = e.x; p.y = e.y; p.dir = e.dir; p.flip = e.flip; p.anim = 'sit'; p.at += dt * 2;
   if (p.attackT > 0) { p.attackT -= dt; if (p.attackT < 1e-4) p.attackT = 0; }
   for (let i = G.ents.length - 1; i >= 0; i--) { const e2 = G.ents[i]; if (e2.kind !== 'drop' || e2.age < 0.5) continue; if (Math.hypot(e2.x - p.x, e2.y - p.y) < 20) { if (invAdd(e2.item, e2.n, e2.dur)) { if (e2.id) { G.picked = G.picked || {}; G.picked[e2.id] = G.day; } G.ents.splice(i, 1); ev('pickup', e2.x, e2.y); UI.toast('+' + NM(ITEMS[e2.item]), 'r' + ITEMS[e2.item].r); UI.refresh(); } } }
@@ -27035,6 +27170,7 @@ const FQF = (() => {
         if (!invHas('hay')) { UI.toast(T('needHay'), 'red'); ev('deny'); return; }
         invTake('hay', 1); hset(e, 1); UI.toast(T('horseFed'), 'green'); ev('equip');
       }
+      if (typeof initMountAng === 'function') initMountAng(e);
       G.mount = e; G.player.x = e.x; G.player.y = e.y + 1; G.player.anim = 'sit'; ev('roar', e.x, e.y, { key: 'horse' });
       G.camSnap = 1; saveSoon(); UI.refresh(); return;
     }
@@ -32167,7 +32303,8 @@ const PGSpace = (() => {
   function camera(m,p,dt,batches,ratio=1.78){
     const pitch=m.pitch,yaw=m.yaw,hx=Math.sin(yaw),hy=-Math.cos(yaw);
     const entry=PGDoors.approach(p),baseZ=feet(m,p,entry);
-    const z=eyeHeight(m,p,entry,baseZ)+Math.sin(m.phase*2)*.19*m.pace*(1-.45*m.bend);
+    const zBase=eyeHeight(m,p,entry,baseZ);
+    const z=zBase;
     const dz=(G.mount&&G.mount.ride==='car'?16:5)-62*Math.sin(pitch),span=62*Math.cos(pitch);
     const shoulder=G.mount?0:Math.min(12,ratio*14);
     const backX=-hx*span-hy*shoulder,backY=-hy*span+hx*shoulder;
@@ -32194,8 +32331,22 @@ const PGSpace = (() => {
     m.body=d>(G.mount?24:13)+(m.body?0:3);
     // Fade the left-hand seat offset out before the third-person body appears.
     const leftSeat=G.mount&&G.mount.ride==='car'&&G.mount.key!=='moto'?3.85*Math.max(0,1-d/24):0;
-    const offsetX=leftSeat*Math.cos(yaw),offsetY=leftSeat*Math.sin(yaw);
-    return {eye:[p.x+backX*arm-offsetX,p.y+backY*arm-offsetY,z+dz*arm],yaw,pitch,body:m.body,dist:d,baseZ};
+    // 04.10.6: smooth head-bobbing while walking & sprinting (full in 1st-person, subtle in 3rd-person, zero when stopped/airborne/mounted/menu)
+    const bobOn=!G.mount&&!G.dead&&!G.uiOpen&&!G.dialog&&!m.air;
+    const bobW=bobOn?m.pace*(1-.45*m.bend):0;
+    const runK=m.gaitRun||0;
+    const fpK=1-smoothstep(4,18,d);
+    const bobZ=Math.sin(m.phase*2)*(.68+.62*runK)*bobW*(.35+.65*fpK);
+    const bobSide=Math.cos(m.phase)*(.38+.36*runK)*bobW*fpK;
+    const bobRoll=Math.cos(m.phase)*(.011+.013*runK)*bobW*fpK;
+    // Subtle vehicle ride bounce & lean roll
+    const mountRoll=G.mount&&G.mount._lean?(G.mount.key==='moto'?G.mount._lean*.45:G.mount._lean*.25):0;
+    const mountBob=G.mount&&G.mount.ride==='horse'&&Math.abs(G.mount._spd||0)>6?Math.sin((G.mount.at||0)*1.35)*.48*Math.min(1,Math.abs(G.mount._spd)/85):0;
+    m.bobZ=bobZ;m.bobSide=bobSide;m.bobRoll=bobRoll;
+    const roll=bobRoll+mountRoll;
+    const rx=Math.cos(yaw),ry=Math.sin(yaw);
+    const offsetX=leftSeat*rx,offsetY=leftSeat*ry;
+    return {eye:[p.x+backX*arm-offsetX+rx*bobSide,p.y+backY*arm-offsetY+ry*bobSide,z+dz*arm+bobZ+mountBob],yaw,pitch,roll,body:m.body,dist:d,baseZ};
   }
   return {step,side,stride,grid,gridSteps,within,height,ground,sample,base,rotate,motion,resetJump,advance,camera,eyeHeight};
 })();
@@ -32766,16 +32917,17 @@ const PGGraphics = (() => {
       const t=texture(canvas,false);images.set(canvas,t);return t;
     }
     let air=null,camera=null,handLight=0;
-    function view(eye,yaw,pitch,ratio,f=1.53){
-      const c=Math.cos(yaw),s=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch);
+    function view(eye,yaw,pitch,ratio,f=1.53,roll=0){
+      const c=Math.cos(yaw),s=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch),cr=roll?Math.cos(roll):1,sr=roll?Math.sin(roll):0;
       put('3fv','eye',eye);
       if(f===1.48&&air){ // hands live in camera space: turn the sun with the view, keep no shadow lookups there
         const a=camera.yaw,C=Math.cos(a),S=Math.sin(a),L=air.L;
         put('3f','lightD',L[0]*C+L[1]*S,-L[0]*S+L[1]*C,L[2]);put('1f','shOn',0);put('1f','snow',0);
         put('4fv','lamps',new Float32Array(16));put('3f','extra',handLight*.9,handLight*.62,handLight*.33);
       }
-      put('3f','rightV',c,s,0);put('3f','front',s*cp,-c*cp,sp);
-      put('3f','upV',-s*sp,c*sp,cp);
+      const ux=-s*sp,uy=c*sp,uz=cp;
+      put('3f','rightV',c*cr+ux*sr,s*cr+uy*sr,uz*sr);put('3f','front',s*cp,-c*cp,sp);
+      put('3f','upV',ux*cr-c*sr,uy*cr-s*sr,uz*cr);
       put('2f','lens',f/ratio,f);
     }
     function trim(){
@@ -32907,7 +33059,7 @@ const PGGraphics = (() => {
       put('3f','opening',0,0,0);doorway=false;put('1f','inside',0);
       gl.viewport(0,0,gl.drawingBufferWidth,gl.drawingBufferHeight);
       gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-      view(cam.eye,cam.yaw,cam.pitch,ratio,Math.min(1.56,1.95*ratio));
+      view(cam.eye,cam.yaw,cam.pitch,ratio,Math.min(1.56,1.95*ratio),cam.roll||0);
       for(const [k,v] of [['zen','zen'],['mid','mid'],['hor','hor'],['glow','glow'],['key','key'],['skyAmb','sky'],['gndAmb','gnd'],['sunD','sun'],['moonD','moon'],['lightD','L']])put('3fv',k,air[v]);
       put('1f','expo',air.e);put('1f','gold',air.gold);put('1f','star',air.star);put('1f','night',air.night);
       put('1f','time',G.t%3600);put('1f','wind',clamp(AMB.wind.s||0,0,1.6));put('1f','shOn',0);
@@ -33268,7 +33420,8 @@ const PGVehicles=(()=>{
     const bike=e.key==='moto',range=PGQuality.current.actor;
     const l=e===G.mount||d<range*.57?2:d<range?1:0;
     const lit=!!(l&&e===G.mount&&typeof nightK==='function'&&nightK()>.41);
-    const r=bike?5:3.85,a=phase(e,m,r),rim=wheel(bike,l);
+    const startIdx=m.data.length;
+    const r=bike?5:3.85,a=phase(e,m,r),rim=wheel(bike,l),steer=e._steer||0;
     stamp(m,eye,bike?moto(l,lit):suv(l,lit),0,0,0);
     // Rotate the hubs, keeping a vertex at the bottom of the faceted tyre.
     const tyre=wheel(bike,l,true);
@@ -33277,10 +33430,21 @@ const PGVehicles=(()=>{
       stamp(m,eye,rim,x,y,z,roll,turn);
     }
     for(const j of [-1,1]){
-      if(bike)axle(0,10*j,r,a,0);
-      else for(const s of [-1,1])axle(s*9.25,j*11,r,s*a,s<0?Math.PI:0);
+      if(bike)axle(0,10*j,r,a,j<0?steer:0);
+      else for(const s of [-1,1])axle(s*9.25,j*11,r,s*a,(s<0?Math.PI:0)+(j<0?steer:0));
     }
     if(!bike&&l)for(const tire of [true,false])stamp(m,eye,wheel(false,1,tire),2.3,19.02,8.22,0,Math.PI/2);
+    // 04.10.6: motorcycle bank lean into turns (and subtle car body roll)
+    const lean=e._lean||0;
+    if(Math.abs(lean)>.002){
+      const cl=Math.cos(lean),sl=Math.sin(lean),d0=m.data,C=m.cos,S=m.sin,mx=m.x,my=m.y,mz=m.z;
+      for(let i=startIdx;i<d0.length;i+=8){
+        const dx=d0[i]-mx,dy=d0[i+1]-my,rz=d0[i+2]-mz;
+        const rx=dx*C+dy*S,ry=-dx*S+dy*C;
+        const rx2=rx*cl+rz*sl,rz2=rz*cl-rx*sl;
+        d0[i]=mx+rx2*C-ry*S;d0[i+1]=my+rx2*S+ry*C;d0[i+2]=mz+rz2;
+      }
+    }
   }
   // Driver coordinates. Depth is measured forwards from the seat.
   // One rigid cabin shares a perspective transform, with open window apertures.
@@ -33391,7 +33555,8 @@ const PGVehicles=(()=>{
     }else if(dt>0){
       const delta=Math.atan2(Math.sin(yaw-s.yaw),Math.cos(yaw-s.yaw));
       const moving=e.anim==='walk';
-      s.turn+=((moving?clamp(delta/dt*.34,-1,1):0)-s.turn)*(1-Math.exp(-dt*8));
+      const steerGoal=e._steer!=null?clamp(e._steer/.62,-1,1):(moving?clamp(delta/dt*.34,-1,1):0);
+      s.turn+=(steerGoal-s.turn)*(1-Math.exp(-dt*10));
       s.pace+=((moving?1:0)-s.pace)*(1-Math.exp(-dt*7));
       s.yaw=yaw;s.t=t;
     }
@@ -34868,6 +35033,7 @@ const PGWorld = (()=>{
     return k(9,0)===2||k(-9,0)===2||k(0,9)===2||k(0,-9)===2;
   }
   function clearGrass(c,x,y){
+    if(typeof buildingBlock==='function'&&buildingBlock(x,y,4))return false;
     for(const f of c.fires)if(!f.barrel&&(x-f.x)**2+(y-f.y)**2<(11*(f.s||1)+3)**2)return false;
     for(const b of c.blds)if(x>b.x-2&&x<b.x+b.w+2&&y>b.y-2&&y<b.y+b.h+2 ||
       Math.abs(x-b.x-b.door)<12&&Math.abs(y-b.y-b.h)<9)return false;
@@ -35020,7 +35186,7 @@ void main(){
     yield* PGSpace.gridSteps(c);if(due())yield;
     yield* shadeSteps(c,gpu,job);if(due())yield;
     const coll=(x,y,w,d,z,top)=>boxes.push([x,y,x+w,y+d,z,top,m.tagId]),tufts=[];
-    for(const t of c.trees){if(due())yield;const part=PGDamage.object(t);m.tag(part.id);tree(m,t,coll);parts.push(part)}
+    for(const t of c.trees){if(due())yield;if(typeof buildingBlock==='function'&&buildingBlock(t.x,t.y,16))continue;const part=PGDamage.object(t);m.tag(part.id);tree(m,t,coll);parts.push(part)}
     m.tag(null);
     for(const b of c.blds){if(due())yield;if(b.factory)house(m,b,coll);else PGStructure.draw(m,b,null,coll,parts)}
     for(const o of c.objs){
@@ -35040,6 +35206,7 @@ void main(){
         }
         continue;
       }
+      if(o.mush&&typeof buildingBlock==='function'&&buildingBlock(x,y,5))continue;
       if(o.mark||o.tomato||o.mush){cards.push(o);continue}
       if(o.k==='decal'){PGLandmarks.decal(m,o,s,r);continue}
       if(PGLandmarks.live(o,s)){cards.push(o);continue}
@@ -35047,6 +35214,7 @@ void main(){
       m.pose(x,y,z);
       const B=m.box.bind(m);
       if(o.car)wreck(m);
+      else if((ENV.rocks.includes(s)||ENV.bushes.includes(s)||s===ENV.stump||s===ENV.log)&&typeof buildingBlock==='function'&&buildingBlock(x,y,5)){continue}
       else if(ENV.rocks.includes(s)){
         const a=o.r||6;
         PGScenery47.stone(m,a,r);
@@ -36005,7 +36173,8 @@ const PGCast = (()=>{
   const turns=new WeakMap();
   const angle=e=>e.dir==='side'?(e.flip?-1:1)*Math.PI/2:e.dir==='down'?Math.PI:0;
   function facing(e){
-    if(e===G.mount)return PG3D.heading();
+    if(e===G.mount)return e._ang!=null?e._ang:PG3D.heading();
+    if(e.kind==='ride'&&e._ang!=null)return e._ang;
     // 04.10.0: a corpse keeps the heading it fell with and never turns toward the player.
     if((e.dead||e.down)&&e!==G.player){
       if(e._deadYaw410==null){const v=turns.get(e);e._deadYaw410=v?v.a:angle(e)}
@@ -38242,6 +38411,15 @@ const PG3D = (()=>{
     m.yaw+=((k.KeyL?1:0)-(k.KeyH?1:0))*delta*2.4;
     m.pitch=clamp(m.pitch+((k.PageUp?1:0)-(k.PageDown?1:0))*delta*1.65,-1.17,1.09);
     S.advance(m,delta,owner,!G.mount&&Math.hypot(inp.x,inp.y)>.15);
+    if(G.mount){
+      // 04.10.6: camera smoothly tracks vehicle heading while allowing free-look
+      if(G.mount._dyaw){m.yaw+=G.mount._dyaw;G.mount._dyaw=0}
+      if(G.mount._ang!=null&&!drag&&Math.abs(G.mount._spd||0)>12){
+        const diff=Math.atan2(Math.sin(G.mount._ang-m.yaw),Math.cos(G.mount._ang-m.yaw));
+        m.yaw+=diff*(1-Math.exp(-3.0*delta));
+      }
+      return {x:clamp(inp.x||0,-1,1),y:clamp(inp.y||0,-1,1),run:!!inp.run,rawVeh:true};
+    }
     return S.rotate(inp,m.yaw,m.crouch);
   }
   function boot(){
@@ -38288,8 +38466,8 @@ const PG3D = (()=>{
   let job=null;
   function nearby(p,still){
     const batches=[], far=PGQuality.current.far;
-    // Keep a small hysteresis band outside the active ring, even on Low.
-    const ring=Math.max(440,far+52),active=ring+60,keep=active+40,show2=ring*ring;
+    // Keep a small hysteresis band outside the active ring, even on Low. Expand in menu panorama so no background chunk drops out.
+    const ring=Math.max(440,far+52)+(still?140:0),active=ring+60,keep=active+40,show2=ring*ring;
     for(const [c,b] of cache){
       if(getChunk(c.cx,c.cy)!==c){
         PGWorld.release(b,gpu.gl);cache.delete(c);
@@ -38307,7 +38485,7 @@ const PG3D = (()=>{
         continue;
       }
       const d=Math.sqrt(d2),busy=job&&!job.dead&&!job.batch&&job.c===c;
-      if(!b&&(d2===0||cold&&d<150||still&&d<40)){b=PGWorld.bake(c,gpu);cache.set(c,b)}
+      if(!b&&(d2===0||cold&&d<150||still&&d<ring)){b=PGWorld.bake(c,gpu);cache.set(c,b)}
       // 04.10.2: a rebuild that has started stays wanted until it is finished. It used to be forgotten after its first slice.
       if(!b||c.pgDirty||busy){
         // a broken wall or a felled tree first, then the nearest gap; a job that has started is finished first
@@ -38509,9 +38687,9 @@ const PG3D = (()=>{
     }
     // Nearest distance to a static cell, or -1 when it lies outside the view.
     function reach(c,far,ex=x,ey=y){
-      const dx=c.x-ex,dy=c.y-ey,front=dx*sn-dy*cs;
-      if(front<-c.r||Math.abs(dx*cs+dy*sn)>front*wide+c.r*secant)return -1;
-      const d=Math.max(0,Math.hypot(dx,dy)-c.r);return d>far?-1:d;
+      const dx=c.x-ex,dy=c.y-ey,front=dx*sn-dy*cs,cr=c.r+18;
+      if(front<-cr||Math.abs(dx*cs+dy*sn)>front*wide+cr*secant)return -1;
+      const d=Math.max(0,Math.hypot(dx,dy)-cr);return d>far?-1:d;
     }
     const gate=PGDoors.opening(p);
     // 04.10.3: houses are drawn once, in world space, intact or broken.
@@ -38718,10 +38896,14 @@ const PG3D = (()=>{
       const k=Math.min(q.scale,Math.sqrt(q.pixels/(v.pw*v.ph)));
       const w=Math.round(v.pw*k),h=Math.round(v.ph*k);
       if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
-      for(let j=Math.floor((a.y-120)/CS);j<=Math.floor((a.y+260)/CS);j++)
-        for(let i=Math.floor((a.x-220)/CS);i<=Math.floor((a.x+220)/CS);i++)
-          if(!getChunk(i,j))ensureChunk(i,j);
-      const batches=nearby({x:a.x,y:a.y+70});
+      // 04.10.6: preload full panorama ring around menu anchor & keep chunks resident (fixes missing world chunks & flickering trees)
+      const menuPad=Math.ceil((q.far||450)+180),nowT=performance.now();
+      for(let j=Math.floor((a.y-menuPad)/CS);j<=Math.floor((a.y+menuPad)/CS);j++)
+        for(let i=Math.floor((a.x-menuPad)/CS);i<=Math.floor((a.x+menuPad)/CS);i++){
+          const mc=getChunk(i,j)||ensureChunk(i,j);
+          if(mc)mc.used=nowT;
+        }
+      const batches=nearby({x:a.x,y:a.y},true);
       cam=menuCamera(a,ratio);
       draw(G.player,batches,ratio);
       const bar=el('pg-fish');if(bar)bar.hidden=true;
@@ -38841,8 +39023,8 @@ const PG3D = (()=>{
     }catch(e){fallback(e);return false}
   }
   if(typeof applySave==='function'){const _applySave492=applySave;applySave=function(){const r=_applySave492.apply(this,arguments);S.resetJump(m);m.arm=0;m.body=false;m.crouch=false;m.bend=0;PGPlay.cancelAction();PGPlay.calm(m);return r}}
-  return {air:()=>gpu&&gpu.air||{gold:0},frame,input,allowed,changeView,pose:()=>m,active:()=>shown,heading:()=>shown?m.yaw:0,
-    inspect:()=>({resources:resources(),shown,failed,cam,m:{...m},batches:cache.size,quality:PGQuality.tier,size:canvas?[canvas.width,canvas.height]:null})};
+  return {air:()=>gpu&&gpu.air||{gold:0},frame,input,allowed,changeView,pose:()=>m,active:()=>shown,heading:()=>G.mount&&G.mount._ang!=null?G.mount._ang:(shown?m.yaw:0),
+    inspect:()=>{let leafCells=0,solidCells=0,nanCells=0;for(const b of cache.values()){for(const c of b.leaf.cells){leafCells++;if(!Number.isFinite(c.x)||!Number.isFinite(c.y)||!Number.isFinite(c.r))nanCells++}for(const c of b.solid.cells){solidCells++;if(!Number.isFinite(c.x)||!Number.isFinite(c.y)||!Number.isFinite(c.r))nanCells++}}return {resources:resources(),shown,failed,cam,m:{...m},batches:cache.size,leafCells,solidCells,nanCells,quality:PGQuality.tier,size:canvas?[canvas.width,canvas.height]:null}}};
 })();
 </script>
 <script>
