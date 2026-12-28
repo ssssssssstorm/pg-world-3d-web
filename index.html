@@ -11235,12 +11235,13 @@ function updateRideIdle(e, dt, p) {
 }
 function initMountAng(e) {
   if (e._ang == null) {
-    e._ang = e.dir === 'side' ? (e.flip ? -Math.PI / 2 : Math.PI / 2) : e.dir === 'down' ? Math.PI : 0;
+    e._ang = e._heading != null ? e._heading : (e.dir === 'side' ? (e.flip ? -Math.PI / 2 : Math.PI / 2) : e.dir === 'down' ? Math.PI : 0);
   }
+  e._heading = e._ang;
   e._spd = 0; e._steer = 0; e._lean = 0; e._dyaw = 0;
   if (typeof PG3D !== 'undefined' && PG3D.pose) {
     const pose = PG3D.pose();
-    if (pose) pose.yaw = e._ang;
+    if (pose) { pose.yaw = e._ang; pose.pitch = 0; }
   }
 }
 function mountRide(e) {
@@ -11314,13 +11315,13 @@ function updateMount(dt, inp) {
     lean += (clamp(turnRate * Math.min(1, Math.abs(v) / 90) * 0.09, -0.14, 0.14) - lean) * (1 - Math.exp(-8 * dt));
   } else {
     // Car (Ackermann) or Motorcycle (nimble bicycle + bank lean): CANNOT move sideways, CANNOT spin at 0 speed
-    const maxFwd = baseSp * (isMoto ? 2.35 : 2.15);
-    const maxRev = baseSp * (isMoto ? 0.38 : 0.72);
-    const accel = isMoto ? 215 : 140;
-    const revAccel = isMoto ? 65 : 95;
-    const brakeDec = isMoto ? 360 : 310;
+    const maxFwd = baseSp * (isMoto ? 2.30 : 2.02);
+    const maxRev = baseSp * (isMoto ? 0.38 : 0.76);
+    const accel = isMoto ? 220 : 145;
+    const revAccel = isMoto ? 65 : 98;
+    const brakeDec = isMoto ? 360 : 320;
     const coastDec = isMoto ? 48 : 56;
-    const maxSteer = isMoto ? 0.70 : 0.62;
+    const maxSteer = isMoto ? 0.66 : 0.55;
     const wb = isMoto ? 22 : 34;
 
     if (hasFuel && throttle > 0) {
@@ -11369,7 +11370,7 @@ function updateMount(dt, inp) {
     }
   }
 
-  e._spd = v; e._steer = steer; e._lean = lean; e._dyaw = dyaw;
+  e._heading = e._ang; e._spd = v; e._steer = steer; e._lean = lean; e._dyaw = dyaw;
   faceTo(e, fx, fy);
   const moving = Math.abs(v) > 4;
   e.anim = moving ? 'walk' : 'idle';
@@ -25898,6 +25899,7 @@ Object.assign(STR.en, { mapFactory: 'Dawn Works', mapToGoal: 'To the goal' });
   mountRide = function (e) {
     if (e && e.ride === 'horse' && !e.dead && G.fedHorses && G.fedHorses[e.id]) {
       if (!invHas('saddle')) { UI.toast(T('needSaddle'), 'red'); ev('deny'); return; }
+      if (typeof initMountAng === 'function') initMountAng(e);
       G.mount = e; G.player.x = e.x; G.player.y = e.y + 1; G.player.anim = 'sit'; ev('roar', e.x, e.y, { key: 'horse' });
       G.camSnap = 1; saveSoon(); UI.refresh(); return;
     }
@@ -28255,6 +28257,7 @@ const GUN1816 = {
   mountRide = function (e) {
     if (!isMoto(e) || e.dead) return _mount.apply(this, arguments);
     if ((e.fuel || 0) <= 0) { UI.toast(T('noFuel'), 'red'); ev('deny'); return; }
+    if (typeof initMountAng === 'function') initMountAng(e);
     G.mount = e; G.player.x = e.x; G.player.y = e.y; G.player.anim = 'sit'; ev('moto1816', e.x, e.y, { k: 'start' });
     G.camSnap = 1; saveSoon(); UI.refresh();
   };
@@ -32365,12 +32368,13 @@ const PGSpace = (() => {
     const bobSide=Math.cos(m.phase)*(.08+.08*runK)*bobW*fpK;
     const bobRoll=Math.cos(m.phase)*(.0022+.0026*runK)*bobW*fpK;
     // Subtle vehicle ride bounce & lean roll
-    const mountRoll=G.mount&&G.mount._lean?(G.mount.key==='moto'?G.mount._lean*.45:G.mount._lean*.25):0;
+    const mountRoll=G.mount&&G.mount._lean?(G.mount.key==='moto'?G.mount._lean*.45:G.mount._lean*.15):0;
     const mountBob=G.mount&&G.mount.ride==='horse'&&Math.abs(G.mount._spd||0)>6?Math.sin((G.mount.at||0)*1.35)*.48*Math.min(1,Math.abs(G.mount._spd)/85):0;
     m.bobZ=bobZ;m.bobSide=bobSide;m.bobRoll=bobRoll;
     const roll=bobRoll+mountRoll;
     const rx=Math.cos(yaw),ry=Math.sin(yaw);
-    const offsetX=leftSeat*rx,offsetY=leftSeat*ry;
+    const seatYaw=G.mount&&G.mount._ang!=null?G.mount._ang:yaw;
+    const offsetX=leftSeat*Math.cos(seatYaw),offsetY=leftSeat*Math.sin(seatYaw);
     return {eye:[p.x+backX*arm-offsetX+rx*bobSide,p.y+backY*arm-offsetY+ry*bobSide,z+dz*arm+bobZ+mountBob],yaw,pitch,roll,body:m.body,dist:d,baseZ};
   }
   return {step,side,stride,grid,gridSteps,within,height,ground,sample,base,rotate,motion,resetJump,advance,camera,eyeHeight};
@@ -32942,11 +32946,11 @@ const PGGraphics = (() => {
       const t=texture(canvas,false);images.set(canvas,t);return t;
     }
     let air=null,camera=null,handLight=0;
-    function view(eye,yaw,pitch,ratio,f=1.53,roll=0){
+    function view(eye,yaw,pitch,ratio,f=1.53,roll=0,spaceYaw=null){
       const c=Math.cos(yaw),s=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch),cr=roll?Math.cos(roll):1,sr=roll?Math.sin(roll):0;
       put('3fv','eye',eye);
-      if(f===1.48&&air){ // hands live in camera space: turn the sun with the view, keep no shadow lookups there
-        const a=camera.yaw,C=Math.cos(a),S=Math.sin(a),L=air.L;
+      if((f===1.48||spaceYaw!=null)&&air){ // local view-space pass (hands or world-aligned vehicle cockpit)
+        const a=spaceYaw!=null?spaceYaw:camera.yaw,C=Math.cos(a),S=Math.sin(a),L=air.L;
         put('3f','lightD',L[0]*C+L[1]*S,-L[0]*S+L[1]*C,L[2]);put('1f','shOn',0);put('1f','snow',0);
         put('4fv','lamps',new Float32Array(16));put('3f','extra',handLight*.9,handLight*.62,handLight*.33);
       }
@@ -33478,7 +33482,8 @@ const PGVehicles=(()=>{
     const quad=(a,b,c,d,col)=>g.quad(p(...a),p(...b),p(...c),p(...d),col);
     const band=(x,w,d,z,X,W,D,Z,c)=>quad([x,d,z],[w,d,z],[W,D,Z],[X,D,Z],c);
     const strip=(a,b,c,d,col)=>quad(a,b,c,d,col);
-    // The lining recedes to the header. Raised edges cast a narrow dark reveal.
+    // The lining recedes to the header and extends well behind the driver's head for sideways look.
+    band(-16,22,-18,6.04,-14,21,3.5,6.16,0x5c5040);
     band(-14,21,3.5,6.16,-12,20,10,6.32,0x665a48);
     band(-12,20,10,6.32,-10.7,18.1,13.94,6.52,0x84745b);
     band(-11,19,12.64,6.34,-11,19,13.37,6.02,0x645444);
@@ -33509,6 +33514,15 @@ const PGVehicles=(()=>{
       const edge=top+s*1.79;
       strip([edge,13.83,5.7],[edge+s*.47,13.83,6.37],[foot+s*.18,4.6,5.8],[foot,4.6,4.56],0x544938);
       strip([edge,13.82,5.71],[foot,4.6,4.56],[foot,4.6,4.29],[edge,13.82,5.43],0x242826);
+      strip([foot,4.6,4.56],[foot+s*.18,4.6,5.8],[foot+s*.18,-18,5.8],[foot,-18,4.56],0x544938);
+      strip([foot,4.6,4.29],[foot,4.6,4.56],[foot,-18,4.56],[foot,-18,4.29],0x242826);
+      // Continuous door sill, inner door card down to floor, and B-pillar behind the seats
+      strip([foot+s*1.89,4.8,-4.05*.59],[foot+s*1.89,-18,-4.05*.59],[foot-s*.11,-18,-4.41*.59],[foot-s*.11,4.8,-4.41*.59],0x5d594b);
+      strip([foot-s*.11,4.8,-4.41*.59],[foot-s*.11,-18,-4.41*.59],[foot-s*.14,-18,-14.5],[foot-s*.14,4.8,-14.5],0x373c36);
+      strip([foot-s*.14,4.8,-14.5],[foot-s*.14,-18,-14.5],[foot-s*6,-18,-14.5],[foot-s*6,4.8,-14.5],0x191e1c);
+      // Solid B-pillar connecting roof rail to door sill behind the side window
+      strip([foot,-7.2,4.56],[foot,-11.5,4.56],[foot-s*.11,-11.5,-4.41*.59],[foot-s*.11,-7.2,-4.41*.59],0x4a4337);
+      strip([foot+s*.18,-7.2,5.8],[foot+s*.18,-11.5,5.8],[foot,-11.5,4.56],[foot,-7.2,4.56],0x544938);
       // Sill, inner door card, armrest, inset grip and window seal.
       const ledge=(x,z,X,Z,col)=>strip([base+s*x,18.51,z],[foot+s*x,4.8,z*.59],[foot+s*X,4.8,Z*.59],[base+s*X,18.51,Z],col);
       ledge(2.41,-4.05,1.89,-4.05,0x1e2827);
@@ -33534,12 +33548,15 @@ const PGVehicles=(()=>{
     B(3.23,-11.744,4.74,5.17,.08,.62,0x99b2ae);
     B(3.23,-11.70,4.24,4.42,.09,.17,0x637b75);
     B(3.23,-11.92,3.62,.78,.38,.24,0x323126);
-    // Left exterior mirror. The passenger mirror is outside the normal field of view.
-    B(-17.3,-17.79,-3.99,1.85,1.13,1.67,0x252f2d,-.27);
-    R(-17.63,-17.86,-1.83,4.78,1.28,3.39,0x27332f,.57,.93);
-    B(-17.63,-17.178,-1.82,4.03,.16,2.77,0x526966);
-    B(-17.63,-17.05,-1.32,3.91,.12,1.43,0x91aead);
-    B(-17.66,-16.97,-2.97,2.75,.13,.29,0x324f46);
+    // Left & right exterior mirrors (both visible when turning head left or right).
+    for(const ms of [-1,1]){
+      const mx=ms<0?-17.63:23.63,bx=ms<0?-17.3:23.3;
+      B(bx,-17.79,-3.99,1.85,1.13,1.67,0x252f2d,-.27);
+      R(mx,-17.86,-1.83,4.78,1.28,3.39,0x27332f,.57,.93);
+      B(mx,-17.178,-1.82,4.03,.16,2.77,0x526966);
+      B(mx,-17.05,-1.32,3.91,.12,1.43,0x91aead);
+      B(mx+ms*.03,-16.97,-2.97,2.75,.13,.29,0x324f46);
+    }
     // The hood extends well beyond the glass.
     band(-13.7,20.3,20.26,-5.52,-12.3,18.58,32,-6.03,0x527961);
     band(-12.3,18.58,32,-6.03,-12.3,18.58,32.33,-5.98,0x94a58c);
@@ -33562,6 +33579,7 @@ const PGVehicles=(()=>{
     B(13.08,-14.14,-8.45,1.96,.23,.29,metal);
     // Continuous footwell and recessed lower fascia at the downward pitch limit.
     band(-18,24,12.1,-17.4,-17.3,23.6,16.59,-8.1,0x242521);
+    band(-18,24,-18,-14,-18,24,5,-14,0x191e1c);
     band(-18,24,5,-14,-18,24,12.11,-17.39,0x191e1c);
     B(4.05,-13.76,-11.64,7.87,2.1,3.38,0x272b29,.15);
     B(4.05,-12.64,-10.74,6.34,.43,.73,0x1b2120);
@@ -33570,29 +33588,26 @@ const PGVehicles=(()=>{
       B(4.05+j*2.14,-12.18,-11.7,.97,.34,.9,0x797362);
     }
   }
-  // Smooth steering and inertia without touching the saved mount or simulation.
+  // Smooth steering wheel animation driven strictly by vehicle _steer (ZERO mouse coupling).
   const cabMotion=new WeakMap();
   function driverPose(e,state){
-    const yaw=state.yaw||0,t=G.t||0,prev=cabMotion.get(e),dt=prev?t-prev.t:0;
+    const t=G.t||0,prev=cabMotion.get(e),dt=prev?t-prev.t:0;
     let s=prev;
     if(!s||dt<0||dt>.24||s.p!==state){
-      s={yaw,t,turn:0,pace:0,p:state};cabMotion.set(e,s);
+      s={t,turn:0,pace:0,p:state};cabMotion.set(e,s);
     }else if(dt>0){
-      const delta=Math.atan2(Math.sin(yaw-s.yaw),Math.cos(yaw-s.yaw));
-      const moving=e.anim==='walk';
-      const steerGoal=e._steer!=null?clamp(e._steer/.62,-1,1):(moving?clamp(delta/dt*.34,-1,1):0);
-      s.turn+=(steerGoal-s.turn)*(1-Math.exp(-dt*10));
+      const moving=Math.abs(e._spd||0)>4;
+      const steerGoal=clamp((e._steer||0)/.55,-1,1);
+      s.turn+=(steerGoal-s.turn)*(1-Math.exp(-dt*12));
       s.pace+=((moving?1:0)-s.pace)*(1-Math.exp(-dt*7));
-      s.yaw=yaw;s.t=t;
+      s.t=t;
     }
     return s;
   }
   function driverView(m,ratio,state,first,trimEnd,wheelStart,gripStart,z,sx){
     const s=driverPose(G.mount,state),d=m.data;
-    const pitch=clamp((state.pitch||0)*.38,-.124,.127);
-    const cp=Math.cos(pitch),sp=Math.sin(pitch);
-    const lateral=s.turn*.34,bounce=Math.sin(G.t*7.6)*.037*s.pace;
-    const steering=s.turn*.28,C=Math.cos(steering),S=Math.sin(steering);
+    const bounce=Math.sin(G.t*7.6)*.032*s.pace;
+    const steering=s.turn*1.12,C=Math.cos(steering),S=Math.sin(steering);
     const span=ratio/1.82;
     for(let i=first;i<d.length;i+=8){
       let x=d[i],y=d[i+1],h=d[i+2];
@@ -33611,9 +33626,8 @@ const PGVehicles=(()=>{
         x-=sx+(i<wheelStart?.64*span:0);
         y-=x*.045;
       }
-      x+=lateral*span;
       h+=bounce;
-      d[i]=x;d[i+1]=y*cp-h*sp;d[i+2]=h*cp+y*sp;
+      d[i]=x;d[i+1]=y;d[i+2]=h;
     }
   }
   // Instrument faces look towards +Y in camera space.
@@ -33733,7 +33747,7 @@ const PGVehicles=(()=>{
       m.tri(m.pt(x-.108,dy,h),m.pt(x+.108,dy,h),m.pt(x+Math.sin(a)*1.11,dy,h+Math.cos(a)*1.11),0xff8c38);
       m.box(x,dy+.05,h,.31,.16,.32,metal);
     };
-    gauge(bike?0:-1.83,bike?-1.61:-2.39,bike?1.79:.3,G.mount.anim==='walk'?.57:.03);
+    gauge(bike?0:-1.83,bike?-1.61:-2.39,bike?1.79:.3,clamp(Math.abs(G.mount._spd||0)/210,.03,.96));
     if(!bike)gauge(1.83,-2.39,.3,clamp(G.mount.fuel||0,0,1));
     const gloves=cached('controls'+bike+c.coat,(B,F,R)=>{
       for(const s of [-1,1]){
@@ -33755,6 +33769,17 @@ const PGVehicles=(()=>{
     const gripStart=m.data.length;
     stamp(m,[0,0,0],gloves,0,0,0);
     if(!bike)driverView(m,ratio,state,first,trimEnd,wheelStart,gripStart,z,4.12*ratio/1.82);
+    else{
+      // Rotate motorcycle handlebars & gloves slightly around steering head based on e._steer
+      const bs=clamp((G.mount._steer||0)*.5,-.35,.35);
+      if(Math.abs(bs)>.002){
+        const C=Math.cos(bs),S=Math.sin(bs),py=y-.8*scale,d=m.data;
+        for(let i=first;i<d.length;i+=8){
+          const dx=d[i],dy=d[i+1]-py;
+          d[i]=dx*C-dy*S;d[i+1]=py+dx*S+dy*C;
+        }
+      }
+    }
   }
   return {draw,cockpit};
 })();
@@ -34078,8 +34103,19 @@ const PGActors=(()=>{
   }
   function player(m,p,state,baseZ,eye){
     const z=baseZ+(G.mount?.key==='moto'?4.14:G.mount?12:0);
-    m.pose(p.x,p.y,z,state.yaw);
+    const bodyYaw=G.mount&&G.mount._ang!=null?G.mount._ang:state.yaw;
+    const startIdx=m.data.length;
+    m.pose(p.x,p.y,z,bodyYaw);
     PGPeople.draw(m,p,0,state,eye);
+    if(G.mount&&G.mount.key==='moto'&&Math.abs(G.mount._lean||0)>.002){
+      const lean=G.mount._lean,cl=Math.cos(lean),sl=Math.sin(lean),d0=m.data,C=m.cos,S=m.sin,mx=m.x,my=m.y,mz=baseZ;
+      for(let i=startIdx;i<d0.length;i+=8){
+        const dx=d0[i]-mx,dy=d0[i+1]-my,rz=d0[i+2]-mz;
+        const rx=dx*C+dy*S,ry=-dx*S+dy*C;
+        const rx2=rx*cl+rz*sl,rz2=rz*cl-rx*sl;
+        d0[i]=mx+rx2*C-ry*S;d0[i+1]=my+rx2*S+ry*C;d0[i+2]=mz+rz2;
+      }
+    }
   }
   const sleeves=new Map(),eyeInHands=[0,0,0];
   function glove(m,c,side,support){
@@ -38301,7 +38337,20 @@ const PGDoors=(()=>{
 // Presentation adapter only. The normal step/update/snapshot paths remain authoritative.
 const PG3D = (()=>{
   const S=PGSpace, m=S.motion(), cache=new Map(), el=id=>document.getElementById(id);
-  let canvas,gpu,failed=false,shown=false,dt=0,owner,drag,legacy=false,cam,tools,aim,tip;
+  let canvas,gpu,failed=false,shown=false,dt=0,owner,drag,legacy=false,cam,tools,aim,tip,lastLookT=-99;
+  function clampMountLook(){
+    if(!G.mount||G.mount._ang==null)return;
+    const isCar=G.mount.ride==='car'&&G.mount.key!=='moto';
+    if(!m.third){
+      const vehYaw=G.mount._ang;
+      const relYaw=Math.atan2(Math.sin(m.yaw-vehYaw),Math.cos(m.yaw-vehYaw));
+      const maxYaw=isCar?1.25:1.55;
+      m.yaw=(vehYaw+clamp(relYaw,-maxYaw,maxYaw))%TAU;
+      m.pitch=clamp(m.pitch,isCar?-.38:-.45,isCar?.42:.55);
+    }else{
+      m.pitch=clamp(m.pitch,-.85,.95);
+    }
+  }
   // 4.9.5: the main menu (and every window opened from it) shows the live 3D world instead of the old 2D canvas.
   // 04.10.0: the main menu is 3D whenever it is on screen, whatever the panel flags say.
   const menuShown=()=>{const el=document.getElementById('menu');return !!el&&el.classList.contains('open')};
@@ -38312,7 +38361,7 @@ const PG3D = (()=>{
   const flyView=()=>G.uiOpen==='fqfly'&&typeof FQF!=='undefined'&&FQF.active;
   const live=()=>allowed()&&!G.uiOpen&&!G.dialog&&!G.adPause&&!G.hidden;
   function changeView(){
-    if(live()){m.third=!m.third;paintButtons()}
+    if(live()){m.third=!m.third;clampMountLook();paintButtons()}
   }
   function jump(){if(live()&&!G.mount&&!m.lift&&!m.v&&!G.swampIn){m.crouch=false;m.v=44;paintButtons()}}
   function crouch(){if(live()&&!G.mount&&!m.lift&&!m.v){m.crouch=!m.crouch;paintButtons()}}
@@ -38397,6 +38446,8 @@ const PG3D = (()=>{
       const s=3.15*PGQuality.sensitivity/Math.max(340,Math.min(innerWidth,innerHeight));
       m.yaw=(m.yaw+(e.clientX-drag.x)*s)%TAU;
       m.pitch=clamp(m.pitch-(e.clientY-drag.y)*s,-1.17,1.09);
+      lastLookT=G.t||0;
+      clampMountLook();
       drag.travel+=Math.hypot(e.clientX-drag.x,e.clientY-drag.y);drag.x=e.clientX;drag.y=e.clientY;
     });
     scr.addEventListener('pointerup',e=>{
@@ -38433,16 +38484,34 @@ const PG3D = (()=>{
     m.use=PGPlay.anim();m.useKind=PGPlay.kind();
     if(!live()){drag=null;return {x:0,y:0,run:false}}
     const k=G.keys;
-    m.yaw+=((k.KeyL?1:0)-(k.KeyH?1:0))*delta*2.4;
-    m.pitch=clamp(m.pitch+((k.PageUp?1:0)-(k.PageDown?1:0))*delta*1.65,-1.17,1.09);
+    const keyYaw=((k.KeyL?1:0)-(k.KeyH?1:0))*delta*2.4;
+    const keyPitch=((k.PageUp?1:0)-(k.PageDown?1:0))*delta*1.65;
+    if(keyYaw||keyPitch){
+      m.yaw=(m.yaw+keyYaw)%TAU;
+      m.pitch=clamp(m.pitch+keyPitch,-1.17,1.09);
+      lastLookT=G.t||0;
+    }
     S.advance(m,delta,owner,!G.mount&&Math.hypot(inp.x,inp.y)>.15);
     if(G.mount){
-      // 04.10.6: camera smoothly tracks vehicle heading while allowing free-look
-      if(G.mount._dyaw){m.yaw+=G.mount._dyaw;G.mount._dyaw=0}
-      if(G.mount._ang!=null&&!drag&&Math.abs(G.mount._spd||0)>12){
-        const diff=Math.atan2(Math.sin(G.mount._ang-m.yaw),Math.cos(G.mount._ang-m.yaw));
-        m.yaw+=diff*(1-Math.exp(-3.0*delta));
+      const vehYaw=G.mount._ang!=null?G.mount._ang:0;
+      const dyaw=G.mount._dyaw||0;
+      G.mount._dyaw=0;
+      const idleLook=!drag&&((G.t||0)-lastLookT)>0.8;
+      if(!m.third){
+        // 1st-person: driver's head rotates naturally with the vehicle chassis; recenter gently only while driving
+        if(dyaw)m.yaw=(m.yaw+dyaw)%TAU;
+        if(idleLook&&Math.abs(G.mount._spd||0)>12){
+          const diff=Math.atan2(Math.sin(vehYaw-m.yaw),Math.cos(vehYaw-m.yaw));
+          m.yaw+=diff*(1-Math.exp(-2.2*delta));
+        }
+      }else{
+        // 3rd-person: stationary mouse orbit stays put; while driving, gently swing behind vehicle after 0.8s idle
+        if(idleLook&&Math.abs(G.mount._spd||0)>10){
+          const diff=Math.atan2(Math.sin(vehYaw-m.yaw),Math.cos(vehYaw-m.yaw));
+          m.yaw+=diff*(1-Math.exp(-2.8*delta));
+        }
       }
+      clampMountLook();
       return {x:clamp(inp.x||0,-1,1),y:clamp(inp.y||0,-1,1),run:!!inp.run,rawVeh:true};
     }
     return S.rotate(inp,m.yaw,m.crouch);
@@ -38858,7 +38927,15 @@ const PG3D = (()=>{
     gpu.scene(WORLD);
     if(out)gpu.flare(cam,ratio,batches);
     if(!cam.body){
-      gpu.gl.clear(gpu.gl.DEPTH_BUFFER_BIT);gpu.view([0,0,0],0,0,ratio,1.48);
+      gpu.gl.clear(gpu.gl.DEPTH_BUFFER_BIT);
+      if(G.mount){
+        const vehYaw=G.mount._ang!=null?G.mount._ang:cam.yaw;
+        const relYaw=Math.atan2(Math.sin(cam.yaw-vehYaw),Math.cos(cam.yaw-vehYaw));
+        const lens=Math.min(1.56,1.95*ratio);
+        gpu.view([0,0,0],relYaw,cam.pitch,ratio,lens,0,vehYaw);
+      }else{
+        gpu.view([0,0,0],0,0,ratio,1.48);
+      }
       const hands=new PGMesh();PGActors.hands(hands,p,m,ratio);gpu.stream(hands.data);
       const f=m.flame494;
       if(f&&!G.mount){const g=new PGMesh(),k=.9+.1*Math.sin(G.t*11)+.06*Math.sin(G.t*27);PGLife.halo(g,f[0],f[1],f[2],7.6*k,0xff9a3c,0,0,.62);PGLife.halo(g,f[0],f[1],f[2],3.2*k,0xffa648,0,0,.7);gpu.stream(g.data,null,true)}
