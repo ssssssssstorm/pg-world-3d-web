@@ -11206,8 +11206,15 @@ function drawCardFace(ctx, id, w) {
 }
 
 // ----- vehicles -----
-function carFree(x, y) {
-  for (const [dx, dy] of [[-12, -6], [12, -6], [-12, 6], [12, 6], [0, -6], [0, 6], [-12, 0], [12, 0]]) if (solidAt(x + dx, y + dy)) return false;
+function carFree(x, y, ang) {
+  const a = ang || 0, fx = Math.sin(a), fy = -Math.cos(a), rx = Math.cos(a), ry = Math.sin(a);
+  const pts = [
+    [0, 0], [fx * 11, fy * 11], [-fx * 11, -fy * 11],
+    [rx * 8, ry * 8], [-rx * 8, -ry * 8],
+    [fx * 9 + rx * 7, fy * 9 + ry * 7], [fx * 9 - rx * 7, fy * 9 - ry * 7],
+    [-fx * 9 + rx * 7, -fy * 9 + ry * 7], [-fx * 9 - rx * 7, -fy * 9 - ry * 7]
+  ];
+  for (const [dx, dy] of pts) if (solidAt(x + dx, y + dy)) return false;
   if (typeof waterV === 'function' && waterV(x, y) > -0.02) return false;
   if (typeof isSwamp === 'function' && isSwamp(x, y)) return false;
   return true;
@@ -11219,12 +11226,18 @@ function horseFree(x, y) {
   return true;
 }
 function moveRide(e, dx, dy, free) {
-  let m = 0;
-  if (free(e.x + dx, e.y)) { e.x += dx; m += Math.abs(dx); }
-  else for (const k of [0.5, 0.25]) { const s = dx * k; if (free(e.x + s, e.y)) { e.x += s; m += Math.abs(s); break; } }
-  if (free(e.x, e.y + dy)) { e.y += dy; m += Math.abs(dy); }
-  else for (const k of [0.5, 0.25]) { const s = dy * k; if (free(e.x, e.y + s)) { e.y += s; m += Math.abs(s); break; } }
-  return m;
+  const x0 = e.x, y0 = e.y;
+  if (free(e.x + dx, e.y + dy, e._ang)) {
+    e.x += dx; e.y += dy;
+    return { dx, dy, dist: Math.hypot(dx, dy), hit: false };
+  }
+  let hit = true;
+  if (free(e.x + dx, e.y, e._ang)) e.x += dx;
+  else for (const k of [0.6, 0.3, 0.12]) { const s = dx * k; if (free(e.x + s, e.y, e._ang)) { e.x += s; break; } }
+  if (free(e.x, e.y + dy, e._ang)) e.y += dy;
+  else for (const k of [0.6, 0.3, 0.12]) { const s = dy * k; if (free(e.x, e.y + s, e._ang)) { e.y += s; break; } }
+  const adx = e.x - x0, ady = e.y - y0;
+  return { dx: adx, dy: ady, dist: Math.hypot(adx, ady), hit };
 }
 function playerRunSp() { return 92 * (1 + sk('s_move') * 0.08); }
 
@@ -11238,7 +11251,11 @@ function initMountAng(e) {
     e._ang = e._heading != null ? e._heading : (e.dir === 'side' ? (e.flip ? -Math.PI / 2 : Math.PI / 2) : e.dir === 'down' ? Math.PI : 0);
   }
   e._heading = e._ang;
-  e._spd = 0; e._steer = 0; e._lean = 0; e._dyaw = 0;
+  e._vx = 0; e._vy = 0; e._spd = 0; e._vLat = 0; e._angVel = 0;
+  e._steer = 0; e._lean = 0; e._roll = 0; e._pitch = 0; e._dyaw = 0;
+  e._suspZ = 0; e._suspV = 0; e._slopePitch = 0; e._slopeRoll = 0;
+  e._revWait = 0; e._rpm = 0.14; e._slip = 0; e._dustT = 0;
+  if (e._wheelRot == null) e._wheelRot = 0;
   if (typeof PG3D !== 'undefined' && PG3D.pose) {
     const pose = PG3D.pose();
     if (pose) { pose.yaw = e._ang; pose.pitch = 0; }
@@ -11274,11 +11291,12 @@ function refuelCar(e) {
   invTake('petrol', 1); e.fuel = 1; ev('equip'); UI.toast(T('refueled'), 'green'); saveSoon(); UI.refresh(); return true;
 }
 
-// 04.10.6: realistic vehicle & mount physics (Ackermann car, nimble leaning motorcycle, inertial horseback riding — zero sideways crabbing)
+// 04.10.6+: Full 2D rigid-body tire-grip, suspension, surface & slope physics for Car, Motorcycle, and Horse
 function updateMount(dt, inp) {
   const e = G.mount, p = G.player; if (!e) return false;
   if (G.dialog || G.uiOpen) inp = { x: 0, y: 0, run: false };
-  if (e._ang == null) initMountAng(e);
+  if (e._ang == null || e._vx == null) initMountAng(e);
+  dt = Math.min(dt || 0.016, 0.05);
   const isCar = e.ride === 'car', isMoto = e.key === 'moto', isHorse = e.ride === 'horse';
   const baseSp = playerRunSp();
   const free = isCar ? carFree : horseFree;
@@ -11286,96 +11304,244 @@ function updateMount(dt, inp) {
   const rawSteer = clamp(inp.x || 0, -1, 1);
   const throttle = Math.abs(rawThrottle) > 0.08 ? rawThrottle : 0;
   const steerIn = Math.abs(rawSteer) > 0.08 ? rawSteer : 0;
-  let v = e._spd || 0, steer = e._steer || 0, lean = e._lean || 0, dyaw = 0;
+  const handbrake = isCar && !G.dialog && !G.uiOpen && !!(G.keys && G.keys.Space);
   const hasFuel = !isCar || (e.fuel || 0) > 0;
   if (isCar && !hasFuel && throttle !== 0) {
     e._noFuelT = (e._noFuelT || 0) - dt;
     if (e._noFuelT <= 0) { UI.toast(T('noFuel'), 'red'); e._noFuelT = 2.0; }
   }
 
+  const onRoad = typeof roadDist === 'function' && roadDist(e.x, e.y) <= ROAD_HW + 4;
+  e._onRoad = onRoad;
+
+  let vx = e._vx || 0, vy = e._vy || 0, ang = e._ang || 0;
+  let angVel = e._angVel || 0, steer = e._steer || 0;
+  let pitch = e._pitch || 0, roll = e._roll || 0;
+  let suspZ = e._suspZ || 0, suspV = e._suspV || 0;
+  let totalDyaw = 0, totalMoved = 0, vFwd = 0, vLat = 0;
+
   if (isHorse) {
-    // Organic riding feel: walk -> trot -> gallop with inertia, can pivot smoothly on hooves, zero sideways strafing
+    // Organic living horse: smooth gait inertia (walk -> trot -> gallop), wide turning arc at gallop, tight pivot at walk
     const wantRun = !!(inp.run || throttle > 0.85);
-    const maxFwd = baseSp * (wantRun ? 1.24 : 0.92) * Math.max(0.35, Math.abs(throttle) || 1);
-    const maxRev = baseSp * 0.34;
+    const maxFwd = baseSp * (wantRun ? 1.28 : 0.90) * Math.max(0.35, Math.abs(throttle) || 1);
+    const maxRev = baseSp * 0.32;
+    let v = e._spd || 0;
+    const prevV = v;
     if (throttle > 0) {
       const target = maxFwd * throttle;
-      v += Math.sign(target - v) * Math.min(Math.abs(target - v), (target > v ? 145 : 190) * dt);
+      const rate = target > v ? 115 : 165;
+      v += Math.sign(target - v) * Math.min(Math.abs(target - v), rate * dt);
     } else if (throttle < 0) {
-      if (v > 6) v = Math.max(0, v - 230 * dt);
-      else v = Math.max(-maxRev, v + throttle * 110 * dt);
+      if (v > 5) v = Math.max(0, v - 210 * dt);
+      else v = Math.max(-maxRev, v + throttle * 90 * dt);
     } else {
-      const dec = 280 * dt;
+      const dec = (160 + Math.abs(v) * 0.9) * dt;
       v = Math.abs(v) <= dec ? 0 : v - Math.sign(v) * dec;
     }
-    const turnRate = steerIn * (1.85 + 0.9 * Math.min(1, Math.abs(v) / 60));
-    dyaw = turnRate * dt;
-    e._ang += dyaw;
-    steer += (steerIn * 0.45 - steer) * (1 - Math.exp(-10 * dt));
-    lean += (clamp(turnRate * Math.min(1, Math.abs(v) / 90) * 0.09, -0.14, 0.14) - lean) * (1 - Math.exp(-8 * dt));
+    // Natural horse turn arc: nimble pivot at standstill/walk, wider sweeping arc at full gallop
+    const speedFrac = clamp(Math.abs(v) / (baseSp * 1.25), 0, 1);
+    const maxTurn = 2.15 - 0.80 * speedFrac;
+    const targetAngVel = steerIn * maxTurn;
+    angVel += (targetAngVel - angVel) * (1 - Math.exp(-8.5 * dt));
+    totalDyaw = angVel * dt;
+    ang += totalDyaw;
+    steer += (steerIn * 0.45 - steer) * (1 - Math.exp(-9 * dt));
+    const fx = Math.sin(ang), fy = -Math.cos(ang);
+    vx = fx * v; vy = fy * v;
+    if (Math.abs(v) > 0.05) {
+      const res = moveRide(e, vx * dt, vy * dt, free);
+      totalMoved = res.dist;
+      if (res.hit && totalMoved < Math.abs(v * dt) * 0.5) v *= 0.4;
+    }
+    vFwd = v; vLat = 0;
+    const aLong = (v - prevV) / dt;
+    pitch += (clamp(aLong * 0.00025, -0.05, 0.06) - pitch) * (1 - Math.exp(-7 * dt));
+    roll += (clamp(angVel * speedFrac * 0.10, -0.14, 0.14) - roll) * (1 - Math.exp(-7 * dt));
+    suspZ = 0; suspV = 0;
   } else {
-    // Car (Ackermann) or Motorcycle (nimble bicycle + bank lean): CANNOT move sideways, CANNOT spin at 0 speed
-    const maxFwd = baseSp * (isMoto ? 2.30 : 2.02);
-    const maxRev = baseSp * (isMoto ? 0.38 : 0.76);
-    const accel = isMoto ? 220 : 145;
-    const revAccel = isMoto ? 65 : 98;
-    const brakeDec = isMoto ? 360 : 320;
-    const coastDec = isMoto ? 48 : 56;
-    const maxSteer = isMoto ? 0.66 : 0.55;
-    const wb = isMoto ? 22 : 34;
+    // Full 2D rigid-body tire-grip & suspension model (Car & Motorcycle)
+    const maxFwd = isMoto ? (onRoad ? 215 : 185) : (onRoad ? 195 : 165);
+    const maxRev = isMoto ? 34 : 62;
+    const wb = isMoto ? 32 : 48; // physically proportional wheelbase matching 3D chassis
+    const wheelR = isMoto ? 5.0 : 3.85;
+    const brakeForce = isMoto ? (onRoad ? 350 : 280) : (onRoad ? 330 : 260);
+    const rollDrag = isMoto ? (onRoad ? 20 : 36) : (onRoad ? 24 : 42);
+    const aeroDrag = isMoto ? 0.00095 : (onRoad ? 0.0011 : 0.0014);
+    const baseLatGrip = isMoto ? (onRoad ? 12.5 : 7.2) : (onRoad ? 10.5 : 5.8);
+    const sub = dt > 0.024 ? 2 : 1, sdt = dt / sub;
 
-    if (hasFuel && throttle > 0) {
-      if (v < -4) v = Math.min(0, v + brakeDec * dt);
-      else v = Math.min(maxFwd, v + throttle * accel * dt);
-    } else if (hasFuel && throttle < 0) {
-      if (v > 4) v = Math.max(0, v - brakeDec * dt);
-      else v = Math.max(-maxRev, v + throttle * revAccel * dt);
-    } else {
-      const dec = (coastDec + Math.abs(v) * 0.24) * dt;
-      v = Math.abs(v) <= dec ? 0 : v - Math.sign(v) * dec;
+    for (let s = 0; s < sub; s++) {
+      let fx = Math.sin(ang), fy = -Math.cos(ang), rx = Math.cos(ang), ry = Math.sin(ang);
+      vFwd = vx * fx + vy * fy;
+      vLat = vx * rx + vy * ry;
+      const prevVFwd = vFwd;
+
+      // Progressive engine torque curve + natural coasting + brake-to-reverse pause
+      let aLong = 0;
+      if (hasFuel && throttle > 0) {
+        e._revWait = 0;
+        if (vFwd < -3) {
+          aLong = brakeForce * throttle;
+        } else {
+          const sr = clamp(vFwd / maxFwd, 0, 1);
+          const torque = isMoto
+            ? (195 * (1 - 0.50 * sr * sr) + 50 * Math.max(0, 1 - sr * 2.1))
+            : (138 * (1 - 0.52 * sr * sr) + 38 * Math.max(0, 1 - sr * 2.2));
+          aLong = torque * throttle;
+        }
+      } else if (hasFuel && throttle < 0) {
+        if (vFwd > 3) {
+          aLong = brakeForce * throttle; // negative -> braking
+          e._revWait = 0.18;
+        } else if ((e._revWait || 0) > 0) {
+          e._revWait = Math.max(0, e._revWait - sdt);
+          vFwd = 0; aLong = 0;
+        } else if (vFwd > -maxRev) {
+          const revAcc = isMoto ? 58 : 82;
+          aLong = revAcc * throttle;
+        }
+      } else {
+        e._revWait = 0;
+      }
+
+      // Rolling resistance + aerodynamic drag + handbrake rear lock
+      const drag = rollDrag + aeroDrag * vFwd * vFwd + (handbrake ? 185 : 0);
+      let nextVFwd = vFwd + aLong * sdt;
+      if (Math.abs(nextVFwd) <= drag * sdt && throttle === 0) nextVFwd = 0;
+      else if (Math.abs(nextVFwd) > 0.05) nextVFwd -= Math.sign(nextVFwd) * Math.min(Math.abs(nextVFwd), drag * sdt);
+      nextVFwd = clamp(nextVFwd, -maxRev, maxFwd);
+
+      // Apply longitudinal delta to 2D world velocity BEFORE heading rotation
+      const dvLong = nextVFwd - vFwd;
+      vx += fx * dvLong;
+      vy += fy * dvLong;
+
+      // Speed-sensitive front wheel steering lock & caster self-centering
+      const spdAbs = Math.abs(nextVFwd);
+      const lowLock = isMoto ? 0.56 : 0.50;
+      const highLock = isMoto ? 0.24 : 0.23;
+      const lockT = smoothstep(15, maxFwd * 0.95, spdAbs);
+      const maxLock = lowLock + (highLock - lowLock) * lockT;
+      const targetSteer = steerIn * maxLock;
+      const steerRate = steerIn !== 0
+        ? (isMoto ? 4.8 : 3.4)
+        : (isMoto ? 4.5 : 2.8) + (isMoto ? 6.0 : 5.2) * clamp(spdAbs / 90, 0, 1);
+      const sd = targetSteer - steer;
+      steer += Math.sign(sd) * Math.min(Math.abs(sd), steerRate * sdt);
+
+      // Ackermann bicycle yaw + angular inertia (ZERO rotation at standstill!)
+      let targetYaw = 0;
+      if (spdAbs > 0.6) {
+        targetYaw = (nextVFwd / wb) * Math.tan(steer);
+        if (handbrake && spdAbs > 32) targetYaw *= 1.32;
+      }
+      const yawResp = spdAbs > 2 ? (isMoto ? 11.5 : 9.5) : 22;
+      angVel += (targetYaw - angVel) * (1 - Math.exp(-yawResp * sdt));
+      if (spdAbs <= 0.6 && Math.abs(angVel) < 0.01) angVel = 0;
+      const dAng = angVel * sdt;
+      ang += dAng;
+      totalDyaw += dAng;
+
+      // Re-project 2D velocity into rotated body frame & apply surface-dependent lateral tire grip!
+      fx = Math.sin(ang); fy = -Math.cos(ang); rx = Math.cos(ang); ry = Math.sin(ang);
+      vFwd = vx * fx + vy * fy;
+      vLat = vx * rx + vy * ry;
+      const latGrip = handbrake ? (isMoto ? 3.0 : 2.2) : baseLatGrip;
+      vLat *= Math.exp(-latGrip * sdt);
+      if (Math.abs(vLat) < 0.25 && Math.abs(angVel) < 0.05) vLat = 0;
+      vx = fx * vFwd + rx * vLat;
+      vy = fy * vFwd + ry * vLat;
+
+      // Move with smooth wall deflection instead of sudden dead stops
+      const speed2D = Math.hypot(vx, vy);
+      if (speed2D > 0.08) {
+        const wantDx = vx * sdt, wantDy = vy * sdt;
+        const res = moveRide(e, wantDx, wantDy, free);
+        totalMoved += res.dist;
+        if (res.hit) {
+          const avx = res.dx / sdt, avy = res.dy / sdt;
+          const impact = Math.hypot(vx - avx, vy - avy);
+          vx = vx * 0.15 + avx * 0.72;
+          vy = vy * 0.15 + avy * 0.72;
+          if (impact > 18) suspV -= Math.min(4.5, impact * 0.04);
+          vFwd = vx * fx + vy * fy;
+          vLat = vx * rx + vy * ry;
+        }
+      }
+
+      // Dynamic chassis suspension: squat on accel, nose-dive on brake, body roll in corners, spring-damper bounce
+      const actualALong = (vFwd - prevVFwd) / sdt;
+      const targetPitch = isMoto
+        ? clamp(actualALong * 0.00032, -0.095, 0.085)
+        : clamp(actualALong * 0.00028, -0.078, 0.068);
+      pitch += (targetPitch - pitch) * (1 - Math.exp(-8.5 * sdt));
+
+      const latG = vFwd * angVel;
+      const targetRoll = isMoto
+        ? clamp(latG * 0.0018, -0.44, 0.44)   // motorcycle leans INTO the turn
+        : clamp(-latG * 0.00048, -0.11, 0.11); // car body leans OUTWARD in the turn
+      roll += (targetRoll - roll) * (1 - Math.exp(-(isMoto ? 9.0 : 7.5) * sdt));
+
+      // Road/off-road vertical suspension micro-bounce
+      e._wheelRot = ((e._wheelRot || 0) + vFwd * sdt / wheelR) % TAU;
+      const bumpAmp = (onRoad ? 0.08 : 0.34) * clamp(spdAbs / 120, 0, 1);
+      const bumpForce = Math.sin((e._wheelRot || 0) * 1.65) * bumpAmp * 18;
+      suspV += (-52 * suspZ - 9.5 * suspV + bumpForce) * sdt;
+      suspZ = clamp(suspZ + suspV * sdt, -0.9, 0.9);
     }
 
-    // Smooth front-wheel steering with speed-dependent damping & caster self-centering
-    const speedDamp = 1 / (1 + (isMoto ? 0.0022 : 0.0032) * Math.abs(v));
-    const targetSteer = steerIn * maxSteer * speedDamp;
-    const steerRate = steerIn !== 0 ? (isMoto ? 5.2 : 3.8) : (isMoto ? 6.8 : 5.4) * (0.65 + 0.6 * Math.min(1, Math.abs(v) / 80));
-    const sd = targetSteer - steer;
-    steer += Math.sign(sd) * Math.min(Math.abs(sd), steerRate * dt);
+    // Simulated 3-gear RPM curve for authentic engine audio
+    const sAbs = Math.abs(vFwd);
+    const g1 = maxFwd * 0.33, g2 = maxFwd * 0.67;
+    let targetRpm = 0.14;
+    if (hasFuel) {
+      if (sAbs < g1) targetRpm = 0.16 + (sAbs / g1) * 0.72;
+      else if (sAbs < g2) targetRpm = 0.34 + ((sAbs - g1) / (g2 - g1)) * 0.58;
+      else targetRpm = 0.46 + clamp((sAbs - g2) / (maxFwd - g2), 0, 1) * 0.50;
+      if (throttle !== 0) targetRpm = Math.min(1, targetRpm + 0.12 * Math.abs(throttle));
+    } else targetRpm = 0;
+    e._rpm = (e._rpm || 0.14) + (targetRpm - (e._rpm || 0.14)) * (1 - Math.exp(-6.5 * dt));
 
-    // Bicycle kinematics: heading only rotates proportional to longitudinal speed!
-    let yawRate = 0;
-    if (Math.abs(v) > 0.5) {
-      yawRate = (v / wb) * Math.tan(steer);
-      dyaw = yawRate * dt;
-      e._ang += dyaw;
+    // Tire dust kicks up on dirt/grass under hard accel/slide or handbrake drift
+    e._slip = Math.abs(vLat);
+    e._dustT = (e._dustT || 0) - dt;
+    if (e._dustT <= 0 && typeof dust === 'function' && ((!onRoad && (e._slip > 12 || (throttle > 0.6 && sAbs > 35))) || (handbrake && e._slip > 10))) {
+      const fx2 = Math.sin(ang), fy2 = -Math.cos(ang), rx2 = Math.cos(ang), ry2 = Math.sin(ang);
+      dust(e.x - fx2 * 10 + rx2 * 6, e.y - fy2 * 10 + ry2 * 6);
+      if (!isMoto) dust(e.x - fx2 * 10 - rx2 * 6, e.y - fy2 * 10 - ry2 * 6);
+      e._dustT = handbrake ? 0.06 : 0.11;
     }
-    const targetLean = isMoto
-      ? clamp(yawRate * (v / 135) * 0.44, -0.44, 0.44)
-      : clamp(-yawRate * (v / 190) * 0.08, -0.10, 0.10);
-    lean += (targetLean - lean) * (1 - Math.exp(-(isMoto ? 9.5 : 8) * dt));
-  }
 
-  // Strictly longitudinal displacement along vehicle heading (ZERO sideways crabbing!)
-  const fx = Math.sin(e._ang), fy = -Math.cos(e._ang);
-  let moved = 0;
-  if (Math.abs(v) > 0.05) {
-    const dx = fx * v * dt, dy = fy * v * dt, wantDist = Math.hypot(dx, dy);
-    moved = moveRide(e, dx, dy, free);
-    if (wantDist > 0.05 && moved < wantDist * 0.45) {
-      v *= 0.35; // gentle wall impact damping instead of retaining phantom speed
-    }
-    if (isCar && moved > 0) {
+    if (totalMoved > 0) {
       e.fuel = Math.max(0, (e.fuel || 0) - dt / 48);
       if (e.fuel <= 0) { e.fuel = 0; UI.toast(T('noFuel'), 'red'); }
     }
   }
 
-  e._heading = e._ang; e._spd = v; e._steer = steer; e._lean = lean; e._dyaw = dyaw;
+  // Terrain slope alignment sampled from PGSpace.ground() at wheel contact patches
+  if (typeof PGSpace !== 'undefined' && PGSpace.ground && G.scene === WORLD) {
+    const fxS = Math.sin(ang), fyS = -Math.cos(ang), rxS = Math.cos(ang), ryS = Math.sin(ang);
+    const L = isMoto ? 9 : 11, W = isMoto ? 4 : 9;
+    const zF = PGSpace.ground(e.x + fxS * L, e.y + fyS * L);
+    const zB = PGSpace.ground(e.x - fxS * L, e.y - fyS * L);
+    const zR = PGSpace.ground(e.x + rxS * W, e.y + ryS * W);
+    const zL = PGSpace.ground(e.x - rxS * W, e.y - ryS * W);
+    const tSlopeP = clamp(Math.atan2(zF - zB, L * 2), -0.26, 0.26);
+    const tSlopeR = isHorse ? 0 : clamp(Math.atan2(zL - zR, W * 2), -0.22, 0.22);
+    e._slopePitch = (e._slopePitch || 0) + (tSlopeP - (e._slopePitch || 0)) * (1 - Math.exp(-9 * dt));
+    e._slopeRoll = (e._slopeRoll || 0) + (tSlopeR - (e._slopeRoll || 0)) * (1 - Math.exp(-9 * dt));
+  }
+
+  e._vx = vx; e._vy = vy; e._ang = ang; e._heading = ang;
+  e._spd = vFwd; e._vLat = vLat; e._angVel = angVel;
+  e._steer = steer; e._pitch = pitch; e._roll = roll; e._lean = roll;
+  e._suspZ = suspZ; e._suspV = suspV; e._dyaw = totalDyaw;
+  const fx = Math.sin(ang), fy = -Math.cos(ang);
   faceTo(e, fx, fy);
-  const moving = Math.abs(v) > 4;
+  const moving = Math.abs(vFwd) > 4 || Math.abs(vLat) > 4;
   e.anim = moving ? 'walk' : 'idle';
-  e.run = isHorse ? v > baseSp * 0.85 : moving;
-  e.at += dt * (moving ? (isCar ? 8 + Math.abs(v) * 0.04 : 4 + Math.abs(v) * 0.14) : 2);
+  e.run = isHorse ? vFwd > baseSp * 0.85 : moving;
+  e.at += dt * (moving ? (isCar ? 8 + Math.abs(vFwd) * 0.04 : 4 + Math.abs(vFwd) * 0.14) : 2);
 
   p.x = e.x; p.y = e.y; p.dir = e.dir; p.flip = e.flip; p.anim = 'sit'; p.at += dt * 2;
   if (p.attackT > 0) { p.attackT -= dt; if (p.attackT < 1e-4) p.attackT = 0; }
@@ -18166,24 +18332,92 @@ async function boot() {
     if (TESTCAR) { G.diffPicked = 1; G.diff = "normal"; G.genderPicked = 1; }
     G.everStarted = true; UI.startGame(); UI.closePanel();
     if (TESTCAR) {
-      const findSpot = (bx, by) => {
-        for (let r = 0; r <= 240; r += 16) for (let a = 0; a < 12; a++) {
-          const x = bx + Math.cos(a * Math.PI / 6) * r, y = by + Math.sin(a * Math.PI / 6) * r;
-          let free = true;
-          for (const [dx, dy] of [[0,0],[-20,-14],[20,-14],[-20,14],[20,14]]) {
-            if (solidAt(x + dx, y + dy) || (typeof worldWater === "function" && worldWater(x + dx, y + dy))) { free = false; break; }
+      const ensureAt = (x, y) => {
+        if (typeof ensureChunk !== "function") return;
+        const cx0 = Math.floor(x / CS), cy0 = Math.floor(y / CS);
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) ensureChunk(cx0 + dx, cy0 + dy);
+      };
+      const isOpenSpot = (x, y, rad, bPad) => {
+        if (typeof buildingBlock === "function" && buildingBlock(x, y, bPad)) return false;
+        const r2 = rad * rad;
+        for (let dy = -rad; dy <= rad; dy += 8) for (let dx = -rad; dx <= rad; dx += 8) {
+          if (dx * dx + dy * dy > r2) continue;
+          const sx = x + dx, sy = y + dy;
+          if (solidAt(sx, sy)) return false;
+          if (typeof worldWater === "function" && worldWater(sx, sy)) return false;
+          if (typeof waterV === "function" && waterV(sx, sy) > -0.04) return false;
+          if (typeof isSwamp === "function" && isSwamp(sx, sy)) return false;
+        }
+        // Also ensure zero trees or prop obstacles inside clearance radius
+        const cx0 = Math.floor(x / CS), cy0 = Math.floor(y / CS);
+        for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) {
+          const ch = CH.map.get(ckey(cx0 + ox, cy0 + oy));
+          if (!ch) continue;
+          if (ch.trees) for (const t of ch.trees) if (Math.hypot(t.x - x, t.y - y) < rad + 10) return false;
+          if (ch.objs) for (const o of ch.objs) if (o.solid && Math.hypot(o.x - x, o.y - y) < rad + 8) return false;
+        }
+        return true;
+      };
+      const bestHeading = (x, y) => {
+        let bestA = 0, bestScore = -1e9;
+        for (let i = 0; i < 16; i++) {
+          const a = (i / 16) * TAU, fx = Math.sin(a), fy = -Math.cos(a);
+          let score = 0;
+          for (let d = 24; d <= 220; d += 24) {
+            const px = x + fx * d, py = y + fy * d;
+            if (solidAt(px, py) || (typeof buildingBlock === "function" && buildingBlock(px, py, 24)) || (typeof worldWater === "function" && worldWater(px, py)) || (typeof waterV === "function" && waterV(px, py) > -0.03)) { score -= 500; break; }
+            score += 20;
+            if (typeof roadDist === "function" && roadDist(px, py) <= ROAD_HW + 4) score += 35;
           }
-          if (free) return [x, y];
+          if (score > bestScore) { bestScore = score; bestA = a; }
+        }
+        return { ang: bestA, score: bestScore };
+      };
+      const findOpenRoadOrClearing = (ox, oy) => {
+        // Pass 1: prefer an actual open road tile with a long clear runway
+        for (const wantRoad of [true, false]) {
+          for (let r = 80; r <= 1200; r += 36) {
+            const steps = Math.max(12, Math.round(r / 18));
+            for (let i = 0; i < steps; i++) {
+              const a = (i / steps) * TAU;
+              const x = ox + Math.cos(a) * r, y = oy + Math.sin(a) * r;
+              if (wantRoad && (typeof roadDist !== "function" || roadDist(x, y) > ROAD_HW * 0.65)) continue;
+              if (typeof buildingBlock === "function" && buildingBlock(x, y, 55)) continue;
+              ensureAt(x, y);
+              if (!isOpenSpot(x, y, 52, 55)) continue;
+              const h = bestHeading(x, y);
+              if (h.score >= 120) return { x, y, ang: h.ang };
+            }
+          }
+        }
+        return { x: ox, y: oy - 160, ang: 0 };
+      };
+      const findNearSpot = (bx, by, rad, bPad, minSepFrom) => {
+        for (let r = 0; r <= 240; r += 12) for (let a = 0; a < 16; a++) {
+          const x = bx + Math.cos(a * TAU / 16) * r, y = by + Math.sin(a * TAU / 16) * r;
+          if (minSepFrom.some(([px, py, md]) => Math.hypot(x - px, y - py) < md)) continue;
+          if (isOpenSpot(x, y, rad, bPad)) return [x, y];
         }
         return [bx, by];
       };
-      const [cx, cy] = findSpot(G.player.x, G.player.y - 60);
-      const [mx, my] = findSpot(cx + 70, cy);
-      const [hx, hy] = findSpot(cx - 70, cy);
-      spawnEnt({ key: "car", x: cx, y: cy, kind: "ride", ride: "car", fuel: 1, persist: 1, id: "testcar_car" });
-      spawnEnt({ key: "moto", x: mx, y: my, kind: "ride", ride: "car", fuel: 1, persist: 1, id: "testcar_moto" });
-      spawnEnt({ key: "horse", x: hx, y: hy, kind: "ride", ride: "horse", fed: 1, persist: 1, id: "testcar_horse" });
-      try { if (window.PG3D && PG3D.pose) PG3D.pose().yaw = 0; } catch (_) {}
+      const spot = findOpenRoadOrClearing(G.player.x, G.player.y);
+      const cx = spot.x, cy = spot.y, roadAng = spot.ang;
+      const fx = Math.sin(roadAng), fy = -Math.cos(roadAng);
+      const rx = Math.cos(roadAng), ry = Math.sin(roadAng);
+      const [px, py] = findNearSpot(cx - rx * 30 - fx * 10, cy - ry * 30 - fy * 10, 14, 30, [[cx, cy, 24]]);
+      G.player.x = px; G.player.y = py; G.camSnap = 1;
+      const [mx, my] = findNearSpot(cx + rx * 56 + fx * 16, cy + ry * 56 + fy * 16, 32, 36, [[cx, cy, 48], [px, py, 28]]);
+      const [hx, hy] = findNearSpot(cx - rx * 58 + fx * 22, cy - ry * 58 + fy * 22, 32, 36, [[cx, cy, 48], [mx, my, 44], [px, py, 28]]);
+      const carE = spawnEnt({ key: "car", x: cx, y: cy, kind: "ride", ride: "car", fuel: 1, persist: 1, id: "testcar_car" });
+      const motoE = spawnEnt({ key: "moto", x: mx, y: my, kind: "ride", ride: "car", fuel: 1, persist: 1, id: "testcar_moto" });
+      const horseE = spawnEnt({ key: "horse", x: hx, y: hy, kind: "ride", ride: "horse", fed: 1, persist: 1, id: "testcar_horse" });
+      for (const ve of [carE, motoE, horseE]) if (ve) { ve._ang = roadAng; ve._heading = roadAng; }
+      if (typeof invHas === "function" && typeof invAdd === "function") {
+        if (!invHas("saddle")) invAdd("saddle", 1);
+        if (!invHas("hay")) invAdd("hay", 3);
+      }
+      const lookCar = Math.atan2(cx - G.player.x, -(cy - G.player.y));
+      try { if (window.PG3D && PG3D.pose) { PG3D.pose().yaw = lookCar; PG3D.pose().pitch = -0.08; } } catch (_) {}
       setTimeout(() => { for (let i = 0; i < 4 && G.uiOpen; i++) try { UI.closePanel(); } catch (_) {} }, 100);
     }
   } else UI.openMenu();
@@ -18211,7 +18445,7 @@ function setupInput() {
     if (e.repeat) return;
     if (G.uiOpen === 'welcome') { if (e.code === 'Enter' || e.code === 'Space' || e.code === 'KeyE') UI.closePanel(); return; }
     if (e.code === 'KeyE' || e.code === 'Enter') interact();
-    if (e.code === 'Space') { e.preventDefault(); if (G.dialog) UI.closeDialog(); else playerAttack(); }
+    if (e.code === 'Space') { e.preventDefault(); if (G.dialog) UI.closeDialog(); else if (!(G.mount && G.mount.ride === 'car')) playerAttack(); }
     if (e.code === 'KeyI' || e.code === 'Tab') UI.toggle('inv');
     if (e.code === 'KeyJ') UI.toggle('journal'); if (e.code === 'KeyB') UI.toggle('bestiary');
     if (e.code === 'KeyM') UI.toggle('map');
@@ -28292,9 +28526,10 @@ const GUN1816 = {
         ENG.o1.start(); ENG.o2.start(); ENG.lfo.start();
       } catch (e) { ENG.g = null; return; }
     }
-    const e = G.mount, moving = e.anim === 'walk' && (e.fuel || 0) > 0, t = ac.currentTime;
-    ENG.rpm = lerp(ENG.rpm || 0, moving ? 1 : 0, Math.min(1, dt * 3));
-    const f0 = 34 + ENG.rpm * 52 + Math.sin(G.t * 1.7) * 1.5;
+    const e = G.mount, fueled = (e.fuel || 0) > 0, t = ac.currentTime;
+    const targetRpm = fueled ? (e._rpm != null ? e._rpm : (e.anim === 'walk' ? 0.85 : 0.14)) : 0;
+    ENG.rpm = lerp(ENG.rpm || 0, targetRpm, Math.min(1, dt * 6));
+    const f0 = 32 + ENG.rpm * 64 + Math.sin(G.t * 1.7) * 1.2;
     try { ENG.o1.frequency.setTargetAtTime(f0, t, 0.05); ENG.o2.frequency.setTargetAtTime(f0 * 0.5, t, 0.05); ENG.lfo.frequency.setTargetAtTime(7 + ENG.rpm * 14, t, 0.05); ENG.f.frequency.setTargetAtTime(480 + ENG.rpm * 1100, t, 0.08);
       ENG.g.gain.setTargetAtTime((e.fuel || 0) > 0 ? 0.085 + ENG.rpm * 0.06 : 0, t, 0.06); } catch (err) {}
   }
@@ -28330,9 +28565,10 @@ const GUN1816 = {
       } catch (e) { CAR.g = null; return; }
     }
     CAR.on = true;
-    const e = G.mount, fueled = (e.fuel || 0) > 0, moving = fueled && e.anim === 'walk', t = ac.currentTime;
-    CAR.rpm = lerp(CAR.rpm || 0, moving ? 1 : 0, Math.min(1, dt * 2.2));
-    const f0 = 26 + CAR.rpm * 34 + Math.sin(G.t * 1.15) * 0.7;
+    const e = G.mount, fueled = (e.fuel || 0) > 0, t = ac.currentTime;
+    const targetRpm = fueled ? (e._rpm != null ? e._rpm : (e.anim === 'walk' ? 0.8 : 0.14)) : 0;
+    CAR.rpm = lerp(CAR.rpm || 0, targetRpm, Math.min(1, dt * 5.5));
+    const f0 = 24 + CAR.rpm * 44 + Math.sin(G.t * 1.15) * 0.6;
     try {
       CAR.o1.frequency.setTargetAtTime(f0, t, 0.08);
       CAR.o2.frequency.setTargetAtTime(f0 * 0.5, t, 0.08);
@@ -32367,9 +32603,9 @@ const PGSpace = (() => {
     const bobZ=Math.sin(m.phase*2)*(.18+.17*runK)*bobW*(.35+.65*fpK);
     const bobSide=Math.cos(m.phase)*(.08+.08*runK)*bobW*fpK;
     const bobRoll=Math.cos(m.phase)*(.0022+.0026*runK)*bobW*fpK;
-    // Subtle vehicle ride bounce & lean roll
-    const mountRoll=G.mount&&G.mount._lean?(G.mount.key==='moto'?G.mount._lean*.45:G.mount._lean*.15):0;
-    const mountBob=G.mount&&G.mount.ride==='horse'&&Math.abs(G.mount._spd||0)>6?Math.sin((G.mount.at||0)*1.35)*.48*Math.min(1,Math.abs(G.mount._spd)/85):0;
+    // Subtle vehicle ride suspension bounce & body roll (zero mouse coupling)
+    const mountRoll=G.mount?(G.mount.key==='moto'?(G.mount._roll||G.mount._lean||0)*.48:(G.mount._roll||G.mount._lean||0)*.22):0;
+    const mountBob=G.mount?(G.mount.ride==='horse'&&Math.abs(G.mount._spd||0)>6?Math.sin((G.mount.at||0)*1.35)*.48*Math.min(1,Math.abs(G.mount._spd)/85):(G.mount._suspZ||0)*.45):0;
     m.bobZ=bobZ;m.bobSide=bobSide;m.bobRoll=bobRoll;
     const roll=bobRoll+mountRoll;
     const rx=Math.cos(yaw),ry=Math.sin(yaw);
@@ -33450,7 +33686,7 @@ const PGVehicles=(()=>{
     const l=e===G.mount||d<range*.57?2:d<range?1:0;
     const lit=!!(l&&e===G.mount&&typeof nightK==='function'&&nightK()>.41);
     const startIdx=m.data.length;
-    const r=bike?5:3.85,a=phase(e,m,r),rim=wheel(bike,l),steer=e._steer||0;
+    const r=bike?5:3.85,a=e._wheelRot!=null?-e._wheelRot:phase(e,m,r),rim=wheel(bike,l),steer=e._steer||0;
     stamp(m,eye,bike?moto(l,lit):suv(l,lit),0,0,0);
     // Rotate the hubs, keeping a vertex at the bottom of the faceted tyre.
     const tyre=wheel(bike,l,true);
@@ -33463,15 +33699,21 @@ const PGVehicles=(()=>{
       else for(const s of [-1,1])axle(s*9.25,j*11,r,s*a,(s<0?Math.PI:0)+(j<0?steer:0));
     }
     if(!bike&&l)for(const tire of [true,false])stamp(m,eye,wheel(false,1,tire),2.3,19.02,8.22,0,Math.PI/2);
-    // 04.10.6: motorcycle bank lean into turns (and subtle car body roll)
-    const lean=e._lean||0;
-    if(Math.abs(lean)>.002){
-      const cl=Math.cos(lean),sl=Math.sin(lean),d0=m.data,C=m.cos,S=m.sin,mx=m.x,my=m.y,mz=m.z;
+    // 04.10.6+: full 3D chassis suspension (roll + slopeRoll, pitch + slopePitch, vertical bounce)
+    const totRoll=(e._roll!=null?e._roll:(e._lean||0))+(e._slopeRoll||0);
+    const totPitch=(e._pitch||0)+(e._slopePitch||0);
+    const suspZ=e._suspZ||0;
+    if(Math.abs(totRoll)>.0015||Math.abs(totPitch)>.0015||Math.abs(suspZ)>.005){
+      const cl=Math.cos(totRoll),sl=Math.sin(totRoll),cp=Math.cos(totPitch),sp=Math.sin(totPitch);
+      const d0=m.data,C=m.cos,S=m.sin,mx=m.x,my=m.y,mz=m.z;
       for(let i=startIdx;i<d0.length;i+=8){
         const dx=d0[i]-mx,dy=d0[i+1]-my,rz=d0[i+2]-mz;
         const rx=dx*C+dy*S,ry=-dx*S+dy*C;
-        const rx2=rx*cl+rz*sl,rz2=rz*cl-rx*sl;
-        d0[i]=mx+rx2*C-ry*S;d0[i+1]=my+rx2*S+ry*C;d0[i+2]=mz+rz2;
+        // Pitch around local X (+pitch = nose up at -ry)
+        const ry1=ry*cp+rz*sp,rz1=-ry*sp+rz*cp;
+        // Roll around local Y (+roll = roof tilts +rx)
+        const rx2=rx*cl+rz1*sl,rz2=rz1*cl-rx*sl;
+        d0[i]=mx+rx2*C-ry1*S;d0[i+1]=my+rx2*S+ry1*C;d0[i+2]=mz+rz2+suspZ;
       }
     }
   }
@@ -33597,7 +33839,7 @@ const PGVehicles=(()=>{
       s={t,turn:0,pace:0,p:state};cabMotion.set(e,s);
     }else if(dt>0){
       const moving=Math.abs(e._spd||0)>4;
-      const steerGoal=clamp((e._steer||0)/.55,-1,1);
+      const steerGoal=clamp((e._steer||0)/.50,-1,1);
       s.turn+=(steerGoal-s.turn)*(1-Math.exp(-dt*12));
       s.pace+=((moving?1:0)-s.pace)*(1-Math.exp(-dt*7));
       s.t=t;
@@ -33606,8 +33848,8 @@ const PGVehicles=(()=>{
   }
   function driverView(m,ratio,state,first,trimEnd,wheelStart,gripStart,z,sx){
     const s=driverPose(G.mount,state),d=m.data;
-    const bounce=Math.sin(G.t*7.6)*.032*s.pace;
-    const steering=s.turn*1.12,C=Math.cos(steering),S=Math.sin(steering);
+    const bounce=Math.sin(G.t*7.6)*.025*s.pace+(G.mount._suspZ||0)*.22-(G.mount._pitch||0)*1.8;
+    const steering=s.turn*1.15,C=Math.cos(steering),S=Math.sin(steering);
     const span=ratio/1.82;
     for(let i=first;i<d.length;i+=8){
       let x=d[i],y=d[i+1],h=d[i+2];
@@ -33747,7 +33989,7 @@ const PGVehicles=(()=>{
       m.tri(m.pt(x-.108,dy,h),m.pt(x+.108,dy,h),m.pt(x+Math.sin(a)*1.11,dy,h+Math.cos(a)*1.11),0xff8c38);
       m.box(x,dy+.05,h,.31,.16,.32,metal);
     };
-    gauge(bike?0:-1.83,bike?-1.61:-2.39,bike?1.79:.3,clamp(Math.abs(G.mount._spd||0)/210,.03,.96));
+    gauge(bike?0:-1.83,bike?-1.61:-2.39,bike?1.79:.3,clamp(Math.abs(G.mount._spd||0)/(bike?215:195),.03,.96));
     if(!bike)gauge(1.83,-2.39,.3,clamp(G.mount.fuel||0,0,1));
     const gloves=cached('controls'+bike+c.coat,(B,F,R)=>{
       for(const s of [-1,1]){
