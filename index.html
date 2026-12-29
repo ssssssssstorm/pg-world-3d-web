@@ -1271,14 +1271,32 @@ body.touch.narrow #bottom,body.touch.portrait #bottom{bottom:13.2em}
   .logo .l2{font-size:.98em}
 }
 
-/* 04.10.4 mobile controls: camera stays under the minimap; E lower-right, Attack above E, Jump & Crouch to their left */
+/* 04.10.7 mobile controls & HUD:
+   - Minimap + camera button sit top-right of the quest list (clear of left joystick)
+   - Pressing "-" on quest list collapses the quest list completely
+   - Right-side 2x2 action grid:
+       Top-Left: Attack (#btn-atk)   | Top-Right: E (#btn-act)
+       Bottom-Left: Crouch (#pg-low) | Bottom-Right: Jump (#pg-up) */
+#hud-mapcol{display:flex;flex-direction:column;align-items:flex-start;gap:4px;flex:0 0 auto}
+#obj.fold ul{display:none!important}
+body.touch #hud-left,body.touch.short #hud-left,body.touch.narrow #hud-left,body.touch.portrait #hud-left{
+  flex-direction:row;align-items:flex-start;gap:5px;max-width:none;max-height:none;overflow:visible}
+body.touch #hud-mapcol{gap:3px}
+body.touch.narrow #obj,body.touch.portrait #obj{width:9.0em;max-width:9.0em}
+body.touch.narrow #minimap,body.touch.portrait #minimap{width:56px;height:56px;min-width:56px;min-height:56px}
+body.touch #slots,body.touch #slots .slot{touch-action:none}
+body.touch:not(.portrait):not(.narrow) #tbtns,body.touch.short:not(.portrait):not(.narrow) #tbtns{
+  width:186px;height:186px;right:max(10px,env(safe-area-inset-right));bottom:max(8px,env(safe-area-inset-bottom))}
+body.touch:not(.portrait):not(.narrow) #btn-atk{width:82px;height:82px;right:88px;bottom:88px}
+body.touch:not(.portrait):not(.narrow) #btn-act{width:62px;height:62px;right:10px;bottom:96px}
+body.touch.portrait #tbtns{width:170px;height:176px}
+body.touch.portrait #btn-atk{width:76px;height:76px;right:80px;bottom:80px}
+body.touch.portrait #btn-act{width:58px;height:58px;right:8px;bottom:88px}
 body.touch #pg-ctl #pg-up,body.touch #pg-ctl #pg-low{position:fixed;z-index:8;width:50px;height:50px;min-width:50px;min-height:50px;margin:0}
-body.touch:not(.portrait) #pg-ctl #pg-up{right:calc(max(10px,env(safe-area-inset-right)) + 102px);bottom:calc(max(8px,env(safe-area-inset-bottom)) + 98px);left:auto;top:auto}
-body.touch:not(.portrait) #pg-ctl #pg-low{right:calc(max(10px,env(safe-area-inset-right)) + 84px);bottom:calc(max(8px,env(safe-area-inset-bottom)) + 20px);left:auto;top:auto}
-body.touch:not(.portrait):not(.narrow) #btn-act{right:10px;bottom:14px}
-body.touch.portrait #pg-ctl #pg-up{right:calc(max(10px,env(safe-area-inset-right)) + 90px);bottom:calc(max(8px,env(safe-area-inset-bottom)) + 90px)}
-body.touch.portrait #pg-ctl #pg-low{right:calc(max(10px,env(safe-area-inset-right)) + 84px);bottom:calc(max(8px,env(safe-area-inset-bottom)) + 16px)}
-body.touch.portrait #btn-act{right:8px;bottom:10px}
+body.touch:not(.portrait) #pg-ctl #pg-low{right:calc(max(10px,env(safe-area-inset-right)) + 104px);bottom:calc(max(8px,env(safe-area-inset-bottom)) + 20px);left:auto;top:auto}
+body.touch:not(.portrait) #pg-ctl #pg-up{right:calc(max(10px,env(safe-area-inset-right)) + 16px);bottom:calc(max(8px,env(safe-area-inset-bottom)) + 20px);left:auto;top:auto}
+body.touch.portrait #pg-ctl #pg-low{right:calc(max(10px,env(safe-area-inset-right)) + 93px);bottom:calc(max(8px,env(safe-area-inset-bottom)) + 16px);left:auto;top:auto}
+body.touch.portrait #pg-ctl #pg-up{right:calc(max(10px,env(safe-area-inset-right)) + 12px);bottom:calc(max(8px,env(safe-area-inset-bottom)) + 16px);left:auto;top:auto}
 </style>
 <!-- Yandex Games SDK v2: exists only on Yandex hosting; elsewhere this 404s and the game uses the local stub (js/platform/platform.js) -->
 <script>window.__noSdk=1</script>
@@ -7285,14 +7303,59 @@ const PGHomes=(()=>{
     }
     const delta=p=>{let best=null,bd=34;for(const o of objs){const [ox,oy]=moved.get(o),d=Math.hypot(p.x0-ox,p.y0-oy);if(d<bd){bd=d;best=o}}
       return best?[best.x-moved.get(best)[0],best.y-moved.get(best)[1]]:[0,0]};
+    // 04.10.7: anchor key indoor interactables (craft workbench, bed, stash chest) directly to the FRONT of their furniture
+    const frontOf = (o, dy = 6) => {
+      const q = box(o);
+      if (!q) return [o.x, o.y + dy];
+      const fx = clamp((q[0] + q[2]) / 2, A.x0 + 4, A.x1 - 4);
+      let fy = q[3] + dy;
+      if (fy > A.y1 - 2) fy = Math.max(A.y0 + 4, q[1] - dy);
+      return [fx, clamp(fy, A.y0 + 2, A.y1 - 1)];
+    };
     for(let idx=inter.length-1;idx>=0;idx--){
       const i=inter[idx];
       if(i.chest&&dropped.has(i.chest)){inter.splice(idx,1);continue}
+      if(i.k==='craft'){
+        const wb=objs.find(o=>o.spr===ENV.workbench);
+        if(wb){const [fx,fy]=frontOf(wb,6);i.x=fx;i.y=fy;continue}
+      }
+      if(i.k==='sleep'){
+        const bd=objs.find(o=>o.spr===ENV.bed||o.spr===ENV.cot);
+        if(bd){const [fx,fy]=frontOf(bd,6);i.x=fx;i.y=fy;continue}
+      }
+      if(i.k==='stash'){
+        let ch=null,cd=1e9;
+        for(const o of objs)if(o.spr===ENV.chest){const dd=Math.hypot(o.x-i.x,o.y-i.y);if(dd<cd){cd=dd;ch=o}}
+        if(ch){const [fx,fy]=frontOf(ch,5);i.x=fx;i.y=fy;continue}
+      }
       const d=delta({x0:i.x,y0:i.y-6});i.x+=d[0];i.y+=d[1];
       i.x=clamp(i.x,A.x0+2,A.x1-2);i.y=clamp(i.y,A.y0+2,A.y1-1);
     }
-    for(const d of spawns){d.x=clamp(d.x,A.x0+6,A.x1-6);d.y=clamp(d.y,A.y0+6,A.y1-6);
-      if(Math.abs(d.x-b.x-b.door)<12&&d.y>b.y+b.h-30)d.x=b.x+b.door+(d.x<b.x+b.door?-16:16)}
+    // 04.10.7: guarantee every indoor NPC/enemy spawn is on open floor clear of ALL beds & furniture
+    const solidBoxes=objs.map(o=>box(o)).filter(Boolean);
+    const spawnClear=(x,y,pad)=>{
+      if(x<A.x0+pad||x>A.x1-pad||y<A.y0+pad||y>A.y1-pad)return false;
+      for(const q of solidBoxes)if(x>q[0]-pad&&x<q[2]+pad&&y>q[1]-pad&&y<q[3]+pad)return false;
+      return true;
+    };
+    for(const d of spawns){
+      d.x=clamp(d.x,A.x0+6,A.x1-6);d.y=clamp(d.y,A.y0+6,A.y1-6);
+      if(Math.abs(d.x-b.x-b.door)<12&&d.y>b.y+b.h-30)d.x=b.x+b.door+(d.x<b.x+b.door?-16:16);
+      if(!spawnClear(d.x,d.y,6.5)){
+        let best=null,bestD=1e9;
+        for(const pad of [6.5,4.0,2.0]){
+          for(let gy=A.y0+6;gy<=A.y1-6;gy+=3){
+            for(let gx=A.x0+6;gx<=A.x1-6;gx+=3){
+              if(!spawnClear(gx,gy,pad))continue;
+              const dd=Math.hypot(gx-d.x,gy-d.y);
+              if(dd<bestD){bestD=dd;best=[gx,gy]}
+            }
+          }
+          if(best)break;
+        }
+        if(best){d.x=best[0];d.y=best[1]}
+      }
+    }
     const L={b,objs,inter,spawns,lights,fires,theme:S.theme};
     cache.set(b,{token,L});return L;
   }
@@ -7787,7 +7850,41 @@ function pickHostile(e, sense) {
   }
   return best;
 }
+function unstuckFromFurniture(e, dt) {
+  const inHome = G.scene === WORLD && typeof PGHomes !== 'undefined' && PGHomes.at(e.x, e.y, 0);
+  if (!inHome && G.scene === WORLD) return;
+  const blocked = solidAt(e.x, e.y) || (solidAt(e.x - 4, e.y) && solidAt(e.x + 4, e.y)) || (solidAt(e.x, e.y - 4) && solidAt(e.x, e.y + 4));
+  if (blocked) {
+    for (let r = 6; r <= 54; r += 6) {
+      for (let k = 0; k < 16; k++) {
+        const a = (k / 16) * TAU, nx = e.x + Math.cos(a) * r, ny = e.y + Math.sin(a) * r;
+        if (inHome && !PGHomes.at(nx, ny, 4)) continue;
+        if (!solidAt(nx, ny) && !solidAt(nx - 4, ny) && !solidAt(nx + 4, ny) && !solidAt(nx, ny - 4) && !solidAt(nx, ny + 4)) {
+          e.x = nx; e.y = ny; e._inStuckT = 0; return;
+        }
+      }
+    }
+  }
+  if (e.state === 'chase' && e.atk <= 0) {
+    const moved = e._inPx == null ? 99 : Math.hypot(e.x - e._inPx, e.y - e._inPy);
+    e._inPx = e.x; e._inPy = e.y;
+    if (moved < 8 * dt) e._inStuckT = (e._inStuckT || 0) + dt; else e._inStuckT = 0;
+    if (e._inStuckT > 0.35) {
+      e._inStuckT = 0;
+      const side = (e._inSide = -(e._inSide || 1));
+      const ang = Math.atan2((e._tgt || G.player).y - e.y, (e._tgt || G.player).x - e.x) + side * 1.35;
+      for (const dist of [24, 16, 34]) {
+        const wx = e.x + Math.cos(ang) * dist, wy = e.y + Math.sin(ang) * dist;
+        if (!solidAt(wx, wy) && (!inHome || PGHomes.at(wx, wy, 4))) {
+          e.wp = { x: wx, y: wy, t: 0.75 };
+          break;
+        }
+      }
+    }
+  }
+}
 function updateEnemy(e, dt, def, p) {
+  unstuckFromFurniture(e, dt);
   const d0 = e.def, indoor = G.scene !== WORLD, nk = nightK(), sense = d0.aggro * (1 + nk * 0.25) * (G.food <= 0 ? 1.1 : 1);
   e._tgtT = (e._tgtT || 0) - dt;
   if (e._tgtT <= 0 || !e._tgt || e._tgt.dead || e._tgt.down || (e._tgt !== p && e._tgt.kind !== 'player' && !isFoe(e, e._tgt))) {
@@ -8000,7 +8097,7 @@ function nearestInteract() {
   const p = G.player; if (G.dead) return null; let best = null, bd = 1e9;
   const cand = sceneInter().filter(i => !(i.k === 'mush' && mushPicked(i.id)) && !(i.k === 'loot' && lootedRecently(i.id) && !i.chest));
   for (const e of G.ents) if ((e.talk || e.kind === 'pet') && !e.dead && !e.down) cand.push({ k: e.talk || 'pet', e, x: e.x, y: e.y, lab: e.talk ? (e.talk === 'trader' ? 'tradeA' : 'talk') : 'feed' });
-  for (const c of cand) { const d = Math.hypot(c.x - p.x, (c.y - p.y) * 1.2); if (c.k === 'tower') c.lab = storyStep().k === 'tower' ? 'towerGo' : 'tower'; const lim = c.k === 'tower' ? 64 : c.k === 'cave' ? 46 : c.k === 'garden' || c.k === 'tomato' ? 62 : c.k === 'pet' && c.e.key === 'cow' ? 42 : c.k === 'trader' ? 66 : c.k === 'civ' || c.k === 'battle' || c.k === 'portal' || c.k === 'portalOut' || c.k === 'labbtn' ? 40 : c.k === 'exit' && G.scene.kind === 'cave' ? 44 : c.k === 'door' || c.k === 'exit' ? 30 : 28; if (d < lim) { const priority = PGPlay.interactScore(c,d,lim); if(priority < bd){ bd = priority; best = c; } } }
+  for (const c of cand) { const d = Math.hypot(c.x - p.x, (c.y - p.y) * 1.2); if (c.k === 'tower') c.lab = storyStep().k === 'tower' ? 'towerGo' : 'tower'; const lim = c.k === 'tower' ? 64 : c.k === 'cave' ? 46 : c.k === 'garden' || c.k === 'tomato' ? 62 : c.k === 'pet' && c.e.key === 'cow' ? 42 : c.k === 'trader' ? 66 : c.k === 'civ' || c.k === 'battle' || c.k === 'portal' || c.k === 'portalOut' || c.k === 'labbtn' ? 40 : c.k === 'exit' && G.scene.kind === 'cave' ? 44 : c.k === 'craft' || c.k === 'sleep' || c.k === 'stash' ? 38 : c.k === 'door' || c.k === 'exit' ? 30 : 28; if (d < lim) { const priority = PGPlay.interactScore(c,d,lim); if(priority < bd){ bd = priority; best = c; } } }
   if (!best && invHas('rod')) { const f = fishSpot(); if (f) best = { k: 'fish', x: f.x, y: f.y, lab: 'fish', f }; }
   return best;
 }
@@ -8040,7 +8137,7 @@ function interact() {
     case 'pet': { const e = it.e; ev(e.key === 'cow' ? 'moo' : e.key === 'dog' ? 'bark' : 'meow', e.x, e.y);
       for (let i = 0; i < 3; i++) G.parts.push({ k: 'heart', x: e.x + (Math.random() - 0.5) * 10, y: e.y - 16 - i * 4, vy: -14, life: 1.4, max: 1.4, d: i * 0.2 });
       if (!invHas('feed')) { UI.toast(T('needFeed'), ''); break; }
-      selectItem('feed'); startAction('feed'); invTake('feed'); UI.toast(T('fed'), 'green'); questEvent('feed', e.key); UI.refresh(); break; }
+      startAction('feed'); invTake('feed'); UI.toast(T('fed'), 'green'); questEvent('feed', e.key); UI.refresh(); break; }
     case 'garden': { const s = garden(it.g); if (!invHas('wateringcan')) { UI.toast(T('needCan'), ''); ev('deny'); break; } selectItem('wateringcan'); startAction('wateringcan'); ev('water', it.x, it.y);
       for (let i = 0; i < 26; i++) G.parts.push({ k: 'splash', x: it.x + (Math.random() - 0.5) * 140, y: it.y - 70 + (Math.random() - 0.5) * 60, vx: 0, vy: -20, life: 0.6 + Math.random() * 0.4, max: 1 });
       if (!s.watered) { s.watered = true; s.wday = G.day; UI.toast(T('watered'), 'green'); questEvent('water', 'garden'); } else UI.toast(T('gardenWet'), ''); UI.refresh(); break; }
@@ -10178,7 +10275,7 @@ const KIT = {
 </script>
 <script>
 'use strict';
-const GAME_VER = '4.10.6';
+const GAME_VER = '4.10.7';
 // ===== DOM UI: HUD, objectives, compass, hotbar, inventory, journal, trader, bestiary, settings, menu, welcome, death screen =====
 const SVG = { food: ico('meat'), play2: ico('tv'), shield: ico('shield', 'shield'), bag: ico('bag'), book: ico('book'), skull: ico('skull'), gear: ico('gear'), sndOn: ico('sndOn'), sndOff: ico('sndOff'), pause: ico('pause'), play: ico('play'),
   heart: ico('heart'), coin: ico('coin', 'coin'), ammo: ico('ammo', 'ammo'), trash: ico('trash'), signal: ico('signal'), sword: ico('knife'), moon: ico('moon'), sun: ico('sun'), hand: ico('hand'), star: ico('star'), close: ico('close'), map: ico('map'), skill: ico('skill'), wheel: ico('wheel') };
@@ -10193,10 +10290,12 @@ const UI = {
     <div id="hud">
       <div id="hud-left">
       <div id="obj"><div class="loc"></div><div class="ph"><span data-t="objectives"></span></div><ul></ul></div>
+      <div id="hud-mapcol">
       <div id="minimap">
         <canvas id="mini-cv" width="180" height="180"></canvas>
         <button type="button" class="mini-hide" id="b-map-hide" title="-">–</button>
         <button type="button" class="mini-icon ibtn" id="b-map-icon" title="+">${SVG.map}<span class="mini-plus" aria-hidden="true">+</span></button>
+      </div>
       </div>
       </div>
       <div id="bossbar"><div class="nm"></div><div class="bb"><i></i></div></div>
@@ -10329,7 +10428,7 @@ const UI = {
     // v1.18.25: the raised stick / buttons never climb into the minimap + zoom column (left) or the top-right buttons (right), whatever their height.
     // Measured from layout (not from visibility: the HUD fades in), children included (they may overflow #hud-left's max-height).
     const lowest = (sels) => { let m = null; for (const s of sels) { const e = document.querySelector(s); if (!e) continue; const r = e.getBoundingClientRect(); if (r.width < 1 || r.height < 1 || getComputedStyle(e).display === 'none') continue; m = Math.max(m == null ? -1e9 : m, r.bottom - oy); } return m; };
-    const hl = lowest(['#hud-left', '#obj', '#minimap', '#zoomctl', '#pg-ctl']), cr = lowest(['#clock', '#hud .tools', '#hud .adbtns', '#b-ad', '#b-home', '#b-menu']);
+    const hl = lowest(['#hud-left', '#obj', '#hud-mapcol', '#minimap', '#zoomctl', '#pg-ctl']), cr = lowest(['#clock', '#hud .tools', '#hud .adbtns', '#b-ad', '#b-home', '#b-menu']);
     document.documentElement.style.setProperty('--hud-b', b + 'px');
     const k = (hl == null ? '' : Math.ceil(hl)) + '|' + (cr == null ? '' : Math.ceil(cr));
     if (UI._ctl25 !== k) { UI._ctl25 = k; const ds = document.documentElement.style;
@@ -10387,7 +10486,27 @@ const UI = {
     const aw = $('#s-ammowrap'); if (aw) { aw.classList.toggle('can', !!(heldId() && ammoKinds(heldId()).length > 1)); aw.classList.toggle('none', !am); }
     const arm = $('#s-arm'); arm.style.display = G.armor ? '' : 'none'; if (G.armor) arm.querySelector('b').textContent = Math.round(ITEMS[G.armor].armor * 100) + '%';
     let h = ''; for (let i = 0; i < HOTBAR; i++) { const s = G.inv[i]; h += UI.slotHTML(s ? s.id : null, s ? s.n : 0, i === G.sel ? 'act' : '').replace('<div class="slot', `<div data-q="${i}" class="slot`).replace(/<\/div>$/, `<span class="k">${i + 1}</span></div>`); }
-    $('#slots').innerHTML = h; $('#slots').querySelectorAll('[data-q]').forEach(s => s.onclick = () => { const i = +s.dataset.q; if (G.sel === i) playerAttack(); else selectSlot(i); });
+    $('#slots').innerHTML = h;
+    $('#slots').querySelectorAll('[data-q]').forEach(s => {
+      const act = () => {
+        const i = +s.dataset.q;
+        const sl = G.inv[i], it = sl && ITEMS[sl.id];
+        if (G.sel === i) { playerAttack(); return; }
+        selectSlot(i);
+        // 04.10.7: single tap on a heal/consumable slot while moving/running uses it immediately so players can heal mid-chase
+        if (it && (it.hp || it.food || it.heal || it.k === 'use' || it.k === 'food' || it.k === 'med')) playerAttack();
+      };
+      s.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        e.preventDefault(); e.stopPropagation();
+        if (typeof unlockAudio === 'function') unlockAudio();
+        act();
+      });
+      s.addEventListener('click', (e) => {
+        e.stopPropagation(); e.preventDefault();
+        if (e.detail === 0 && !e.pointerType) act();
+      });
+    });
     if (G.uiOpen === 'inv') UI.renderInv(); if (G.uiOpen === 'trader') UI.renderTrader(); if (G.uiOpen === 'craft') UI.renderCraft(); if (G.uiOpen === 'stash') UI.renderStash(); if (G.uiOpen === 'journal') UI.renderJournal(); if (G.uiOpen === 'skills') UI.renderSkills();
   },
   frame() {
@@ -12766,16 +12885,17 @@ const MG = {
   resize() {
     if (!this.cv) return;
     const r = this.cv.getBoundingClientRect();
-    const dpr = Math.min(2.5, window.devicePixelRatio || 1);
+    const dpr = Math.min(1.5, window.devicePixelRatio || 1);
     const w = Math.max(160, Math.round(r.width * dpr));
     const h = Math.max(120, Math.round(r.height * dpr));
     if (this.cv.width !== w || this.cv.height !== h) { this.cv.width = w; this.cv.height = h; }
     this.L = { w, h, dpr };
+    this._rsW = window.innerWidth; this._rsH = window.innerHeight;
   },
 
   tick(dt) {
     if (!this.el || this.el.classList.contains('hidden')) return;
-    this.resize();
+    if (!this.L || this._rsW !== window.innerWidth || this._rsH !== window.innerHeight) this.resize();
     if (this.st && this.kinds[this.kind] && this.kinds[this.kind].tick) this.kinds[this.kind].tick(this.st, dt);
     if (this.st) {
       this.st.t = (this.st.t || 0) + dt;
@@ -18427,7 +18547,7 @@ async function boot() {
   let last = performance.now(), lastAmb = 0;
   const loop = (now) => { const raw = (now - last) / 1000; const dt = clamp(raw, 0, 0.05); last = now; const w0 = performance.now(); if (raw < 0.25) resTick(raw);
     if (G.uiOpen === 'menu') G.camOverride = [G.player.x + Math.sin(G.t * 0.06) * 120, G.player.y - 20 + Math.sin(G.t * 0.045) * 30];
-    if (!G.hidden) { step(dt); if (!PG3D.frame()) render(); UI.frame(); }
+    if (!G.hidden) { step(dt); if (G.minigame) { if (PG3D.active()) PG3D.frame(); } else { if (!PG3D.frame()) render(); UI.frame(); } }
     PGQuality.tick(raw);
     if (FPS) FPS.tick(raw, performance.now() - w0);
     if (window.SND && G.amb && G.t - lastAmb > 0.25) { lastAmb = G.t; SND.ambience(G.amb, G.t); }
@@ -18461,7 +18581,7 @@ function setupInput() {
   scr.addEventListener('wheel', (e) => { if (!G.started || G.uiOpen) return; selectSlot((G.sel + (e.deltaY > 0 ? 1 : HOTBAR - 1)) % HOTBAR); }, { passive: true });
   const zone = document.getElementById('joy-zone'), knob = document.getElementById('joy-knob'); let jid = null, jc = null;
   const jmove = (e) => { const jb = document.getElementById('joy-base'); const r = Math.max(46, (jb ? jb.getBoundingClientRect().width : 92) * 0.5); /* 4.9.6: drag radius follows the (mobile-enlarged) stick size */ let dx = e.clientX - jc[0], dy = e.clientY - jc[1]; const d = Math.hypot(dx, dy); if (d > r) { dx *= r / d; dy *= r / d; } knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`; Joy.x = dx / r; Joy.y = dy / r; Joy.run = d > r * 0.95; zone.classList.toggle('running', Joy.run); };
-  zone.addEventListener('pointerdown', (e) => { e.preventDefault(); unlockAudio(); jid = e.pointerId; zone.setPointerCapture(jid); const b = zone.getBoundingClientRect(); jc = [b.left + b.width / 2, b.top + b.height / 2]; jmove(e); });
+  zone.addEventListener('pointerdown', (e) => { e.preventDefault(); unlockAudio(); jid = e.pointerId; try { zone.setPointerCapture(jid); } catch (_) {} const b = zone.getBoundingClientRect(); jc = [b.left + b.width / 2, b.top + b.height / 2]; jmove(e); });
   zone.addEventListener('pointermove', (e) => { if (e.pointerId === jid) jmove(e); });
   const jend = (e) => { if (e.pointerId !== jid) return; jid = null; Joy.x = Joy.y = 0; Joy.run = false; knob.style.transform = 'translate(-50%,-50%)'; zone.classList.remove('running'); };
   zone.addEventListener('pointerup', jend); zone.addEventListener('pointercancel', jend);
@@ -23966,14 +24086,17 @@ const MGC = {
 };
 // soft bokeh over the CSS gradient instead of a dark flat fill
 MG.drawBg = function (ctx, w, h) {
-  const t = (this.st && this.st.t) || 0;
-  ctx.save();
-  for (let i = 0; i < 9; i++) {
-    const x = ((i * 0.37 + 0.11) % 1) * w, y = ((i * 0.61 + 0.23) % 1) * h, r = (0.08 + (i % 4) * 0.035) * Math.min(w, h) * (1 + 0.05 * Math.sin(t * 0.6 + i));
-    const g = ctx.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, 'rgba(255,255,255,.10)'); g.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.fill();
+  if (!this._bgCv || this._bgW !== w || this._bgH !== h) {
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const x = c.getContext('2d');
+    for (let i = 0; i < 9; i++) {
+      const px = ((i * 0.37 + 0.11) % 1) * w, py = ((i * 0.61 + 0.23) % 1) * h, r = (0.08 + (i % 4) * 0.035) * Math.min(w, h);
+      const g = x.createRadialGradient(px, py, 0, px, py, r); g.addColorStop(0, 'rgba(255,255,255,.10)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+      x.fillStyle = g; x.beginPath(); x.arc(px, py, r, 0, 6.2832); x.fill();
+    }
+    this._bgCv = c; this._bgW = w; this._bgH = h;
   }
-  ctx.restore();
+  ctx.drawImage(this._bgCv, 0, 0);
 };
 // ===== v1.18: rock-paper-scissors redraw — real hands, scaled text that wraps, score pips, round history =====
 function mgWrap(ctx, text, x, y, maxW, lh) {
@@ -25528,11 +25651,35 @@ function bnWall(ctx, w, h) { // the blue perforated wall inside the frame, board
       const bw = (rot ? Lay.H : Lay.W) * s, bh = (rot ? Lay.W : Lay.H) * s, ox = (L.w - bw) / 2, oy = top + (ah - bh) / 2;
       st.fit = { s, rot, ox, oy, bw, bh };
       mgFrameBox(ctx, ox - 6 * u, oy - 6 * u, bw + 12 * u, bh + 12 * u, u);
+      // 04.10.7: cache static perforated wall + wall holes + plank wood sprites offscreen for locked 60 FPS on mobile
+      const cacheKey = Math.round(bw) + 'x' + Math.round(bh) + '|' + (rot ? 1 : 0) + '|' + Lay.W + 'x' + Lay.H;
+      if (!st._cache || st._cache.key !== cacheKey) {
+        const wcv = document.createElement('canvas');
+        wcv.width = Math.max(1, Math.ceil(bw)); wcv.height = Math.max(1, Math.ceil(bh));
+        const wx = wcv.getContext('2d');
+        if (rot) wx.transform(0, -s, s, 0, 0, Lay.W * s); else wx.transform(s, 0, 0, s, 0, 0);
+        bnWall(wx, Lay.W, Lay.H);
+        Lay.holes.forEach((H) => { bnWallHole(wx, H.x, H.y, R, 0); });
+        const pspr = Lay.planks.map((p, idx) => {
+          const padB = 3, pw = Math.max(2, Math.ceil((p.len + padB * 2) * s)), ph = Math.max(2, Math.ceil((p.wid + padB * 2) * s));
+          const pcv = document.createElement('canvas'); pcv.width = pw; pcv.height = ph;
+          const px = pcv.getContext('2d');
+          px.scale(s, s);
+          bnPlank(px, { cx: p.len / 2 + padB, cy: p.wid / 2 + padB, ang: 0, len: p.len, wid: p.wid }, { idx });
+          return { cv: pcv, ox: -(p.len / 2 + padB), oy: -(p.wid / 2 + padB), w: p.len + padB * 2, h: p.wid + padB * 2 };
+        });
+        st._cache = { key: cacheKey, wcv, pspr };
+      }
       ctx.save(); mgRound(ctx, ox, oy, bw, bh, 4 * u); ctx.clip();
+      ctx.drawImage(st._cache.wcv, ox, oy, bw, bh);
       if (rot) ctx.transform(0, -s, s, 0, ox, oy + Lay.W * s); else ctx.transform(s, 0, 0, s, ox, oy);
-      bnWall(ctx, Lay.W, Lay.H);
       const sel = st.sel >= 0 ? st.sc[st.sel] : null, hintA = st.hint ? st.hint.a : -1, hintB = st.hint ? st.hint.b : -1;
-      Lay.holes.forEach((H, h) => { bnWallHole(ctx, H.x, H.y, R, 0); });
+      const drawPlankFast = (p, i) => {
+        const sp = st._cache.pspr[i];
+        ctx.save(); ctx.translate(p.cx, p.cy); ctx.rotate(p.ang);
+        ctx.drawImage(sp.cv, sp.ox, sp.oy, sp.w, sp.h);
+        ctx.restore();
+      };
       const drawScrew = (c, i, top) => {
         const H = Lay.holes[c.h]; let x = H.x, y = H.y, lift = 0;
         if (c.fly) { const k = clamp(c.fly.t / c.fly.dur, 0, 1), e = k * k * (3 - 2 * k); x = c.fly.x + (H.x - c.fly.x) * e; y = c.fly.y + (H.y - c.fly.y) * e; lift = Math.sin(k * Math.PI) * 1.8 + (k < 0.5 ? (1 - k * 2) * 0.0 : 0); }
@@ -25543,7 +25690,7 @@ function bnWall(ctx, w, h) { // the blue perforated wall inside the frame, board
       // screws sitting on the bare wall
       st.sc.forEach((c, i) => { if (plankOf(st, c.h) < 0 && !c.fly && st.sel !== i) drawScrew(c, i); });
       Lay.planks.forEach((p, i) => {
-        if (!st.alive[i]) return; bnPlank(ctx, p, { idx: i });
+        if (!st.alive[i]) return; drawPlankFast(p, i);
         for (const h of p.holes) { const H = Lay.holes[h]; if (st.occ[h] < 0) bnPlankHole(ctx, H.x, H.y, R); }
         for (const h of p.holes) { const si = st.occ[h]; if (si >= 0 && !st.sc[si].fly && st.sel !== si) drawScrew(st.sc[si], si); }
       });
@@ -25670,7 +25817,7 @@ Object.assign(STR.ru, {
   factoryVillage: 'Завод',
   fqKm: 'км',
   fqMain: 'Игорь',
-  fqFinal: 'Скоро будет новое дополнение для игры PG World! Оставляйте в отзывах, что хотите увидеть в игре, что нужно добавить, — давайте вместе сделаем эту игру ещё лучше! Спасибо, что поиграли в эту игру!',
+  fqFinal: 'Скоро будет новое дополнение для игры Cubic World of Infinity! Оставляйте в отзывах, что хотите увидеть в игре, что нужно добавить, — давайте вместе сделаем эту игру ещё лучше! Спасибо, что поиграли в эту игру!',
   fqAfter: 'Заходи в гости, когда захочешь. У нашего костра всегда найдётся место.',
   fqL1: 'Мы пришли сюда зимой. Станки до сих пор рабочие — на них можно починить почти всё.',
   fqL2: 'Костёр не гаснет с первого дня. Присаживайся, места хватит.',
@@ -25701,7 +25848,7 @@ Object.assign(STR.ru, {
   fqStFish: 'Рыбы поймано',
   fqStAch: 'Достижений',
   fqStGift: 'Подарок от Игоря',
-  fqCrThanks: 'Спасибо, что играешь в PG World!',
+  fqCrThanks: 'Спасибо, что играешь в Cubic World of Infinity!',
   fqCrBack: 'Мир всё ещё ждёт тебя. Выживание продолжается.'
 });
 Object.assign(STR.en, {
@@ -25714,7 +25861,7 @@ Object.assign(STR.en, {
   factoryVillage: 'Factory',
   fqKm: 'km',
   fqMain: 'Igor',
-  fqFinal: 'A new expansion for PG World is coming soon! Tell us in the reviews what you want to see in the game and what we should add. Let’s make this game even better together! Thank you for playing!',
+  fqFinal: 'A new expansion for Cubic World of Infinity is coming soon! Tell us in the reviews what you want to see in the game and what we should add. Let’s make this game even better together! Thank you for playing!',
   fqAfter: 'Come and visit whenever you like. There is always a place at our fire.',
   fqL1: 'We came here in winter. The machines still work, so you can fix almost anything on them.',
   fqL2: 'The fire has not gone out since the first day. Sit down, there is plenty of room.',
@@ -25745,7 +25892,7 @@ Object.assign(STR.en, {
   fqStFish: 'Fish caught',
   fqStAch: 'Achievements',
   fqStGift: 'A gift from Igor',
-  fqCrThanks: 'Thank you for playing PG World!',
+  fqCrThanks: 'Thank you for playing Cubic World of Infinity!',
   fqCrBack: 'The world is still waiting for you. Survival goes on.'
 });
 
@@ -38644,7 +38791,7 @@ const PG3D = (()=>{
       .pg3d #pg-tip:not(:empty){top:60%;background:rgba(28,26,19,.83);border:1px solid #967347;border-radius:5px;padding:.38em .75em;color:#ffe0a1;font:600 .93em Rubik,sans-serif;max-width:42%;text-align:center}
       .pg3d.panel-open #pg-ctl,.pg3d.hud-off #pg-ctl{visibility:hidden}
       .pg3d #hud,.pg3d #touch{pointer-events:none!important}
-      .pg3d #joy-zone,.pg3d #tbtns,.pg3d #pg-ctl button{pointer-events:auto}
+      .pg3d #joy-zone,.pg3d #tbtns,.pg3d #pg-ctl button,.pg3d #slots,.pg3d #slots .slot{pointer-events:auto;touch-action:none}
       @media (max-height:440px) and (orientation:landscape){
         #pg-ctl button{width:34px;height:34px}
         #pg-ctl{gap:3px}
@@ -38655,7 +38802,7 @@ const PG3D = (()=>{
         .pg3d #pg-tip:not(:empty){max-width:52vw}
       }
     `;document.head.appendChild(css);
-    tools=document.createElement('div');tools.id='pg-ctl';el('hud-left').appendChild(tools);
+    tools=document.createElement('div');tools.id='pg-ctl';(el('hud-mapcol')||el('hud-left')).appendChild(tools);
     for(const [id,path,fn] of [
       ['pg-view','M3 7h4l2-3h6l2 3h4v12H3Z M16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0',changeView],
       ['pg-up','M5 11l7-7 7 7M12 4v13M5 21h14',jump],
