@@ -1213,7 +1213,7 @@ body.touch #minimap,body.touch.short #minimap,body.touch.narrow #minimap{width:6
 @media (max-height:560px){body.touch #minimap{width:66px;height:66px;min-width:66px;min-height:66px}}
 @media (max-height:430px){body.touch #minimap{width:62px;height:62px;min-width:62px;min-height:62px}}
 body.touch #minimap.collapsed,body.touch.short #minimap.collapsed,body.touch.narrow #minimap.collapsed{width:30px;height:30px;min-width:30px;min-height:30px;max-width:30px;max-height:30px;flex-basis:30px}
-body.touch #pg-ctl{gap:3px;margin-top:2px}
+body.touch #pg-ctl{gap:3px;margin-top:0}
 body.touch #pg-ctl button{width:30px;height:30px;min-width:30px;min-height:30px;padding:3px}
 body.touch #pg-ctl b{font-size:10px}
 /* compass */
@@ -1277,13 +1277,13 @@ body.touch.narrow #bottom,body.touch.portrait #bottom{bottom:13.2em}
    - Right-side 2x2 action grid:
        Top-Left: Attack (#btn-atk)   | Top-Right: E (#btn-act)
        Bottom-Left: Crouch (#pg-low) | Bottom-Right: Jump (#pg-up) */
-#hud-mapcol{display:flex;flex-direction:column;align-items:flex-start;gap:4px;flex:0 0 auto}
+#hud-mapcol{display:flex;flex-direction:row;align-items:flex-start;gap:4px;flex:0 0 auto}
 #obj.fold ul{display:none!important}
 body.touch #hud-left,body.touch.short #hud-left,body.touch.narrow #hud-left,body.touch.portrait #hud-left{
   flex-direction:row;align-items:flex-start;gap:5px;max-width:none;max-height:none;overflow:visible}
-body.touch #hud-mapcol{gap:3px}
-body.touch.narrow #obj,body.touch.portrait #obj{width:9.0em;max-width:9.0em}
-body.touch.narrow #minimap,body.touch.portrait #minimap{width:56px;height:56px;min-width:56px;min-height:56px}
+body.touch #hud-mapcol{gap:4px}
+body.touch.narrow #obj,body.touch.portrait #obj{width:7.4em;max-width:7.4em}
+body.touch.narrow #minimap,body.touch.portrait #minimap{width:50px;height:50px;min-width:50px;min-height:50px}
 body.touch #slots,body.touch #slots .slot{touch-action:none}
 body.touch:not(.portrait):not(.narrow) #tbtns,body.touch.short:not(.portrait):not(.narrow) #tbtns{
   width:186px;height:186px;right:max(10px,env(safe-area-inset-right));bottom:max(8px,env(safe-area-inset-bottom))}
@@ -1297,6 +1297,11 @@ body.touch:not(.portrait) #pg-ctl #pg-low{right:calc(max(10px,env(safe-area-inse
 body.touch:not(.portrait) #pg-ctl #pg-up{right:calc(max(10px,env(safe-area-inset-right)) + 16px);bottom:calc(max(8px,env(safe-area-inset-bottom)) + 20px);left:auto;top:auto}
 body.touch.portrait #pg-ctl #pg-low{right:calc(max(10px,env(safe-area-inset-right)) + 93px);bottom:calc(max(8px,env(safe-area-inset-bottom)) + 16px);left:auto;top:auto}
 body.touch.portrait #pg-ctl #pg-up{right:calc(max(10px,env(safe-area-inset-right)) + 12px);bottom:calc(max(8px,env(safe-area-inset-bottom)) + 16px);left:auto;top:auto}
+/* 04.10.8 HUD: quickbar slots (#slots) ON TOP, status indicators (#stats) BELOW */
+#bottom,body:not(.portrait):not(.narrow):not(.tiny) #bottom,body.touch:not(.portrait):not(.narrow) #bottom{
+  flex-direction:column!important;align-items:center!important;justify-content:flex-end!important;gap:.28em!important}
+#slots,body:not(.portrait):not(.narrow):not(.tiny) #slots,body.touch:not(.portrait):not(.narrow) #slots{order:1!important;margin-left:0!important}
+#stats,body:not(.portrait):not(.narrow):not(.tiny) #stats,body.touch:not(.portrait):not(.narrow) #stats{order:2!important;margin-left:0!important}
 </style>
 <!-- Yandex Games SDK v2: exists only on Yandex hosting; elsewhere this 404s and the game uses the local stub (js/platform/platform.js) -->
 <script>window.__noSdk=1</script>
@@ -6885,20 +6890,20 @@ function buildHouse(b) {
   const put = (spr, x, y, o = {}) => { const fw = o.fw || spr.w * 0.8, fh = o.fh || 14; if (Math.abs(x - W / 2) < 26 + fw / 2 && y > H - 60) return null; if (used.some(u => Math.abs(u.x - x) < (u.w + fw) / 2 + 4 && Math.abs(u.y - y) < (u.h + fh) / 2 + 4)) return null; used.push({ x, y, w: fw, h: fh }); return scProp(S, spr, x, y, Object.assign({ rect: [-fw / 2, -fh, fw, fh] }, o)); };
   const wallProp = (spr, x, o = {}) => put(spr, x, BW + 8, Object.assign({ fh: 8 }, o));
   const decal = (spr, x, y) => scProp(S, spr, x, y, { k: 'decal', shadow: 0 });
-  const lootShelf = (x, table = 'house', n = 2, spr = ENV.shelf) => { if (wallProp(spr, x)) S.inter.push({ k: 'loot', id: b.id + 'sh' + Math.round(x), table, x, y: BW + 22, lab: 'open', n }); };
-  const chestAt = (x, y, table, n) => { const ch = put(ENV.chest, x, y, { fw: 16, fh: 8 }); if (!ch) return; ch.chestId = b.id + 'ch'; S.inter.push({ k: 'loot', id: b.id + 'ch', table, x, y: y + 6, lab: 'open', n, chest: ch }); };
+  const lootShelf = (x, table = 'house', n = 2, spr = ENV.shelf) => { const sh = wallProp(spr, x); if (sh) S.inter.push({ k: 'loot', id: b.id + 'sh' + Math.round(x), table, x, y: BW + 22, lab: 'open', n, pgObj: sh }); };
+  const chestAt = (x, y, table, n) => { const ch = put(ENV.chest, x, y, { fw: 16, fh: 8 }); if (!ch) return; ch.chestId = b.id + 'ch'; S.inter.push({ k: 'loot', id: b.id + 'ch', table, x, y: y + 6, lab: 'open', n, chest: ch, pgObj: ch }); };
   const stove = (x, y) => { if (put(ENV.stove, x, y, { fw: 18, fh: 10 })) S.lights.push({ x, y: y - 10, rad: 70, col: [255, 140, 60], k: 0.8, fire: 1 }); };
   const L = W - 30, M = W / 2, Y2 = H / 2 + 20;
   // stall is ~54px tall (feet-anchored); keep the canopy below the back wall (HOUSE_BW)
   const stallY = Math.min(H - 80, Math.max(HOUSE_BW + 96, Math.round(H * 0.5)));
   switch (theme) {
-    case 'base': { const up = (G.base && G.base.up) || {}; decal(ENV.rugRound, M, H / 2 + 22); put(ENV.bed, 30, BW + 44, { fw: 22, fh: 32 }); S.inter.push({ k: 'sleep', x: 34, y: BW + 70, lab: 'sleepA' });
-      put(ENV.workbench, W - 50, BW + 24, { fw: 42, fh: 12 }); S.inter.push({ k: 'craft', x: W - 50, y: BW + 40, lab: 'craftA' }); if (up.bench) wallProp(ENV.toolrack, 84, { fw: 30 });
-      put(ENV.chest, 40, H - 40, { fw: 16, fh: 8 }); S.inter.push({ k: 'stash', x: 40, y: H - 32, lab: 'stashA' }); if (up.stash) { put(ENV.chest, 62, H - 40, { fw: 16, fh: 8 }); put(ENV.crate, 30, H - 66, { fw: 12, fh: 6 }); }
+    case 'base': { const up = (G.base && G.base.up) || {}; decal(ENV.rugRound, M, H / 2 + 22); const bedB = put(ENV.bed, 30, BW + 44, { fw: 22, fh: 32 }); S.inter.push({ k: 'sleep', x: 34, y: BW + 70, lab: 'sleepA', pgObj: bedB });
+      const wbB = put(ENV.workbench, W - 50, BW + 24, { fw: 42, fh: 12 }); S.inter.push({ k: 'craft', x: W - 50, y: BW + 40, lab: 'craftA', pgObj: wbB }); if (up.bench) wallProp(ENV.toolrack, 84, { fw: 30 });
+      const stB = put(ENV.chest, 40, H - 40, { fw: 16, fh: 8 }); S.inter.push({ k: 'stash', x: 40, y: H - 32, lab: 'stashA', pgObj: stB }); if (up.stash) { put(ENV.chest, 62, H - 40, { fw: 16, fh: 8 }); put(ENV.crate, 30, H - 66, { fw: 12, fh: 6 }); }
       stove(L, H - 30); put(ENV.table, M + 10, Y2 - 6, { fw: 30, fh: 14 }); put(ENV.chair, M - 14, Y2 - 4, { fw: 12, fh: 8 }); put(ENV.plant, W - 26, H / 2, { fw: 10, fh: 6 }); wallProp(ENV.shelf, M - 20);
-      put(ENV.paper, M + 2, Y2 - 10, { fw: 10, fh: 6, shadow: 3 }); put(ENV.paper2 || ENV.paper, M + 16, Y2 - 8, { fw: 10, fh: 6, shadow: 3 });
-      S.inter.push({ k: 'paper', paper: 'virus', x: M + 2, y: Y2 - 4, lab: 'readPaper' });
-      S.inter.push({ k: 'paper', paper: 'robots', x: M + 16, y: Y2 - 2, lab: 'readPaper' }); break; }
+      const p1B = put(ENV.paper, M + 2, Y2 - 10, { fw: 10, fh: 6, shadow: 3 }); const p2B = put(ENV.paper2 || ENV.paper, M + 16, Y2 - 8, { fw: 10, fh: 6, shadow: 3 });
+      S.inter.push({ k: 'paper', paper: 'virus', x: M + 2, y: Y2 - 4, lab: 'readPaper', pgObj: p1B });
+      S.inter.push({ k: 'paper', paper: 'robots', x: M + 16, y: Y2 - 2, lab: 'readPaper', pgObj: p2B }); break; }
     case 'home': decal(r.pick([ENV.rug, ENV.rugRound]), M, H / 2 + 26); put(ENV.bed, 30, BW + 44, { fw: 22, fh: 32 }); put(ENV.table, M, Y2, { fw: 30, fh: 14 }); put(ENV.chair, M - 22, Y2 + 2, { fw: 10, fh: 6 }); put(ENV.chair, M + 22, Y2 + 2, { fw: 10, fh: 6 });
       lootShelf(W - 46); wallProp(ENV.wardrobe, 70, { fw: 24 }); stove(L, H - 30); chestAt(36, H - 26, 'house', 3); put(ENV.plant, W - 26, BW + 60, { fw: 10, fh: 6 }); break;
     case 'kitchen': decal(ENV.rugLong, M + 50, H / 2 + 20); wallProp(ENV.counter, 54, { fw: 58 }); stove(116, BW + 26); lootShelf(W - 46); put(ENV.table, M - 20, Y2 + 6, { fw: 30, fh: 14 }); for (const dx of [-42, 2]) put(ENV.chair, M + dx, Y2 + 8, { fw: 10, fh: 6 });
@@ -6917,7 +6922,7 @@ function buildHouse(b) {
   if (!S.inter.some(i => i.k === 'sleep')) {
     let bedO = S.objs.find(o => o.spr === ENV.bed) || S.objs.find(o => o.spr === ENV.cot);
     if (!bedO) for (const [bx, by] of [[30, BW + 44], [W - 30, BW + 44], [W - 30, H - 50], [30, H - 100], [W - 30, H - 100], [30, H - 64], [W - 62, BW + 44], [62, BW + 44], [W / 2 - 60, BW + 44]]) { bedO = put(ENV.bed, bx, by, { fw: 22, fh: 32 }); if (bedO) break; }
-    if (bedO) S.inter.push({ k: 'sleep', x: bedO.x + 3, y: bedO.y + 14, lab: 'sleepA' });
+    if (bedO) S.inter.push({ k: 'sleep', x: bedO.x + 3, y: bedO.y + 14, lab: 'sleepA', pgObj: bedO });
   }
   if (theme !== 'base') for (let k = 0; k < r.int(0, 2); k++) { const x = r.range(60, W - 70), y = r.range(BW + 30, H - 40); if (sceneSolidAt(S, x, y)) continue; r() < 0.5 ? put(ENV.crate, x, y, { fw: 12, fh: 6 }) : put(ENV.barrel, x, y, { fw: 10, fh: 6 }); }
   S.lights.push({ x: W / 2, y: H / 2, rad: Math.max(W, H) * 0.75, col: theme === 'clinic' ? [235, 235, 225] : [255, 196, 120], k: theme === 'ruin' ? 0.4 : 0.75, lamp: 1 });
@@ -7225,6 +7230,7 @@ const PGHomes=(()=>{
     const S=buildHouse(b),A=area(b),W=S.w,H=S.h;
     const mx=x=>A.x0+(x-10)/(W-20)*(A.x1-A.x0), my=y=>A.y0+(y-44)/(H-54)*(A.y1-A.y0);
     const objs=S.objs.map(o=>Object.assign({},o,{x:mx(o.x),y:my(o.y),pgKey:'I'+S.id+':'+(Math.round(o.x*10)+'/'+Math.round(o.y*10)),pgHome:b.id,pgB:b}));
+    const objMap=new Map();for(let k=0;k<S.objs.length;k++)objMap.set(S.objs[k],objs[k]);
     const inter=S.inter.filter(i=>i.k!=='exit').map(i=>Object.assign({},i,{x:mx(i.x),y:my(i.y),pgHome:b.id,pgB:b}));
     const spawns=S.spawns.map(d=>Object.assign({},d,{x:mx(d.x),y:my(d.y),pgHouse:b.id}));
     const lights=S.lights.map(l=>Object.assign({},l,{x:mx(l.x),y:my(l.y),rad:Math.min(l.rad,Math.max(b.w,b.h)*.8)}));
@@ -7303,30 +7309,40 @@ const PGHomes=(()=>{
     }
     const delta=p=>{let best=null,bd=34;for(const o of objs){const [ox,oy]=moved.get(o),d=Math.hypot(p.x0-ox,p.y0-oy);if(d<bd){bd=d;best=o}}
       return best?[best.x-moved.get(best)[0],best.y-moved.get(best)[1]]:[0,0]};
-    // 04.10.7: anchor key indoor interactables (craft workbench, bed, stash chest) directly to the FRONT of their furniture
-    const frontOf = (o, dy = 6) => {
+    // 04.10.8: bind every indoor interactable to its real moved 3D furniture object (pgObj)
+    // and anchor (i.x, i.y) strictly to its OWN center so it never overlaps an adjacent piece of furniture.
+    const centerOf = (o) => {
       const q = box(o);
-      if (!q) return [o.x, o.y + dy];
-      const fx = clamp((q[0] + q[2]) / 2, A.x0 + 4, A.x1 - 4);
-      let fy = q[3] + dy;
-      if (fy > A.y1 - 2) fy = Math.max(A.y0 + 4, q[1] - dy);
-      return [fx, clamp(fy, A.y0 + 2, A.y1 - 1)];
+      if (!q) return [o.x, o.y];
+      return [(q[0] + q[2]) / 2, (q[1] + q[3]) / 2];
     };
     for(let idx=inter.length-1;idx>=0;idx--){
       const i=inter[idx];
-      if(i.chest&&dropped.has(i.chest)){inter.splice(idx,1);continue}
-      if(i.k==='craft'){
-        const wb=objs.find(o=>o.spr===ENV.workbench);
-        if(wb){const [fx,fy]=frontOf(wb,6);i.x=fx;i.y=fy;continue}
+      let target = (i.pgObj && objMap.get(i.pgObj)) || (i.chest && objMap.get(i.chest)) || null;
+      if(target && dropped.has(target)){inter.splice(idx,1);continue}
+      if(!target){
+        if(i.k==='craft') target=objs.find(o=>o.spr===ENV.workbench)||null;
+        else if(i.k==='sleep') target=objs.find(o=>o.spr===ENV.bed||o.spr===ENV.cot)||null;
+        else if(i.k==='stash'){
+          let cd=1e9;
+          for(const o of objs)if(o.spr===ENV.chest){const dd=Math.hypot(o.x-i.x,o.y-i.y);if(dd<cd){cd=dd;target=o}}
+        }else if(i.k==='loot'){
+          if(i.id) target=objs.find(o=>o.chestId===i.id)||null;
+          if(!target){
+            let cd=1e9;
+            for(const o of objs)if(o.spr===ENV.chest||o.spr===ENV.shelf||o.spr===ENV.cabinet||o.spr===ENV.wardrobe){const dd=Math.hypot(o.x-i.x,o.y-i.y);if(dd<cd){cd=dd;target=o}}
+          }
+        }else if(i.k==='paper'){
+          let cd=1e9;
+          for(const o of objs)if(o.spr===ENV.paper||o.spr===ENV.paper2){const dd=Math.hypot(o.x-i.x,o.y-i.y);if(dd<cd){cd=dd;target=o}}
+        }
       }
-      if(i.k==='sleep'){
-        const bd=objs.find(o=>o.spr===ENV.bed||o.spr===ENV.cot);
-        if(bd){const [fx,fy]=frontOf(bd,6);i.x=fx;i.y=fy;continue}
-      }
-      if(i.k==='stash'){
-        let ch=null,cd=1e9;
-        for(const o of objs)if(o.spr===ENV.chest){const dd=Math.hypot(o.x-i.x,o.y-i.y);if(dd<cd){cd=dd;ch=o}}
-        if(ch){const [fx,fy]=frontOf(ch,5);i.x=fx;i.y=fy;continue}
+      if(target){
+        i.pgObj=target;
+        if(i.chest)i.chest=target;
+        const [cx,cy]=centerOf(target);
+        i.x=cx;i.y=cy;
+        continue;
       }
       const d=delta({x0:i.x,y0:i.y-6});i.x+=d[0];i.y+=d[1];
       i.x=clamp(i.x,A.x0+2,A.x1-2);i.y=clamp(i.y,A.y0+2,A.y1-1);
@@ -8093,11 +8109,27 @@ function fishSpot() { // water within reach in front of / around the player (wor
   if (G.scene !== WORLD) return null; const p = G.player; const fx = p.dir === 'side' ? (p.flip ? -1 : 1) : 0, fy = p.dir === 'down' ? 1 : p.dir === 'up' ? -1 : 0;
   const dirs = [[fx, fy], [0, -1], [1, 0], [-1, 0], [0, 1]]; for (const [dx, dy] of dirs) { if (!dx && !dy) continue; for (const r of [14, 22, 30]) { const x = p.x + dx * r, y = p.y - 4 + dy * r; if (worldWater(x, y)) return { x: p.x + dx * (r + 14), y: p.y - 4 + dy * (r + 14), dx, dy }; } } return null;
 }
+function interactLimit(c) {
+  if (!c) return 28;
+  if (c._lim) return c._lim;
+  return c.k === 'tower' ? 64 : c.k === 'cave' ? 46 : c.k === 'garden' || c.k === 'tomato' ? 62
+    : c.k === 'pet' && c.e && c.e.key === 'cow' ? 42 : c.k === 'trader' ? 66
+    : c.k === 'civ' || c.k === 'battle' || c.k === 'portal' || c.k === 'portalOut' || c.k === 'labbtn' ? 40
+    : c.k === 'exit' && G.scene && G.scene.kind === 'cave' ? 44
+    : c.k === 'craft' || c.k === 'sleep' || c.k === 'stash' ? 38
+    : c.k === 'ride' ? 36 : c.k === 'cage1816' ? 34
+    : c.k === 'loot' ? 32 : c.k === 'door' || c.k === 'exit' ? 30 : 28;
+}
 function nearestInteract() {
-  const p = G.player; if (G.dead) return null; let best = null, bd = 1e9;
+  const p = G.player; if (G.dead) return null;
   const cand = sceneInter().filter(i => !(i.k === 'mush' && mushPicked(i.id)) && !(i.k === 'loot' && lootedRecently(i.id) && !i.chest));
   for (const e of G.ents) if ((e.talk || e.kind === 'pet') && !e.dead && !e.down) cand.push({ k: e.talk || 'pet', e, x: e.x, y: e.y, lab: e.talk ? (e.talk === 'trader' ? 'tradeA' : 'talk') : 'feed' });
-  for (const c of cand) { const d = Math.hypot(c.x - p.x, (c.y - p.y) * 1.2); if (c.k === 'tower') c.lab = storyStep().k === 'tower' ? 'towerGo' : 'tower'; const lim = c.k === 'tower' ? 64 : c.k === 'cave' ? 46 : c.k === 'garden' || c.k === 'tomato' ? 62 : c.k === 'pet' && c.e.key === 'cow' ? 42 : c.k === 'trader' ? 66 : c.k === 'civ' || c.k === 'battle' || c.k === 'portal' || c.k === 'portalOut' || c.k === 'labbtn' ? 40 : c.k === 'exit' && G.scene.kind === 'cave' ? 44 : c.k === 'craft' || c.k === 'sleep' || c.k === 'stash' ? 38 : c.k === 'door' || c.k === 'exit' ? 30 : 28; if (d < lim) { const priority = PGPlay.interactScore(c,d,lim); if(priority < bd){ bd = priority; best = c; } } }
+  for (const c of cand) if (c.k === 'tower') c.lab = storyStep().k === 'tower' ? 'towerGo' : 'tower';
+  let best = (typeof PGPlay !== 'undefined' && PGPlay.pickInteract) ? PGPlay.pickInteract(cand, interactLimit) : null;
+  if (!best && !(typeof PGPlay !== 'undefined' && PGPlay.pickInteract)) {
+    let bd = 1e9;
+    for (const c of cand) { const d = Math.hypot(c.x - p.x, (c.y - p.y) * 1.2), lim = interactLimit(c); if (d < lim && d - lim < bd) { bd = d - lim; best = c; } }
+  }
   if (!best && invHas('rod')) { const f = fishSpot(); if (f) best = { k: 'fish', x: f.x, y: f.y, lab: 'fish', f }; }
   return best;
 }
@@ -10275,7 +10307,7 @@ const KIT = {
 </script>
 <script>
 'use strict';
-const GAME_VER = '4.10.7';
+const GAME_VER = '4.10.8';
 // ===== DOM UI: HUD, objectives, compass, hotbar, inventory, journal, trader, bestiary, settings, menu, welcome, death screen =====
 const SVG = { food: ico('meat'), play2: ico('tv'), shield: ico('shield', 'shield'), bag: ico('bag'), book: ico('book'), skull: ico('skull'), gear: ico('gear'), sndOn: ico('sndOn'), sndOff: ico('sndOff'), pause: ico('pause'), play: ico('play'),
   heart: ico('heart'), coin: ico('coin', 'coin'), ammo: ico('ammo', 'ammo'), trash: ico('trash'), signal: ico('signal'), sword: ico('knife'), moon: ico('moon'), sun: ico('sun'), hand: ico('hand'), star: ico('star'), close: ico('close'), map: ico('map'), skill: ico('skill'), wheel: ico('wheel') };
@@ -10303,7 +10335,7 @@ const UI = {
       <div id="clock"><div class="cpanel"><div class="leds"><i class="g on"></i><i class="dng"></i></div><div class="tm"><span class="moon"></span><span class="tt"><b>08:00</b><small></small></span></div></div>
         <div class="tools"><button class="ibtn" data-open="inv" title="I">${SVG.bag}</button><button class="ibtn" data-open="journal" title="J">${SVG.book}</button><button class="ibtn" data-open="bestiary" title="B">${SVG.skull}</button><button class="ibtn mapbtn" id="b-map" title="M">${SVG.map}</button><button class="ibtn" data-open="skills" title="K" id="b-skills">${SVG.skill}</button><button class="ibtn" data-open="wheel" title="" id="b-wheel">${SVG.wheel}</button><button class="ibtn" id="b-snd">${SVG.sndOn}</button><button class="ibtn" id="b-menu" title="Esc">${SVG.pause}</button></div>
         <div class="adbtns"><button class="btn sm adbtn" id="b-ad">${SVG.play2}<span></span></button><button class="btn sm adbtn" id="b-home">${SVG.play2}<span></span></button></div><div class="build" id="build">${GAME_VER}</div></div>
-      <div id="bottom"><div id="stats"><div class="hp">${SVG.heart}<div class="bar"><i></i></div><span class="num"></span></div><div class="hp stam" id="s-stam" title="">${ico('bolt')}<div class="bar"><i></i></div></div><div class="hp food">${SVG.food}<div class="bar"><i></i></div></div><div class="stat lvl" id="s-lvl" title="K">${SVG.star}<b></b><i><em></em></i></div><div class="stat">${SVG.coin}<b id="s-coins"></b></div><div class="stat ammo" id="s-ammowrap" title=""><em id="s-akind"></em>${SVG.ammo}<b id="s-ammo"></b></div><div class="stat" id="s-arm" style="display:none">${SVG.shield}<b></b></div></div><div id="slots"></div></div>
+      <div id="bottom"><div id="slots"></div><div id="stats"><div class="hp">${SVG.heart}<div class="bar"><i></i></div><span class="num"></span></div><div class="hp stam" id="s-stam" title="">${ico('bolt')}<div class="bar"><i></i></div></div><div class="hp food">${SVG.food}<div class="bar"><i></i></div></div><div class="stat lvl" id="s-lvl" title="K">${SVG.star}<b></b><i><em></em></i></div><div class="stat">${SVG.coin}<b id="s-coins"></b></div><div class="stat ammo" id="s-ammowrap" title=""><em id="s-akind"></em>${SVG.ammo}<b id="s-ammo"></b></div><div class="stat" id="s-arm" style="display:none">${SVG.shield}<b></b></div></div></div>
       <div id="touch"><div id="joy-zone"><div id="joy-base"><div id="joy-knob"></div></div></div><div id="tbtns"><button class="tb" id="btn-act" aria-label="E" title="E"><span class="ekey">E</span></button><button class="tb" id="btn-atk">${SVG.sword}</button></div></div>
     </div>
     <div id="toasts" class="pe-none"></div>
@@ -11731,14 +11763,25 @@ function updateMount(dt, inp) {
     const p = G.player;
     if (G.mount) return { k: 'dismount', e: G.mount, x: p.x, y: p.y, lab: G.mount.ride === 'car' ? 'exitCar' : 'dismountHorse' };
     const best0 = _near();
-    let best = best0, bd = best0 ? Math.hypot(best0.x - p.x, (best0.y - p.y) * 1.2) - 28 : 1e9;
+    const extra = [];
     for (const e of G.ents) {
       if (e.kind === 'ride' && !e.dead) {
         const d = Math.hypot(e.x - p.x, (e.y - p.y) * 1.2);
-        const lab = e.ride === 'car' ? ((e.fuel || 0) <= 0 && invHas('petrol') ? 'refuel' : 'enterCar') : 'mountHorse';
-        const lim = 36;
-        if (d < lim && d - lim < bd) { bd = d - lim; best = { k: 'ride', e, x: e.x, y: e.y, lab }; }
+        if (d < 46) {
+          const lab = e.ride === 'car' ? ((e.fuel || 0) <= 0 && invHas('petrol') ? 'refuel' : 'enterCar') : 'mountHorse';
+          extra.push({ k: 'ride', e, x: e.x, y: e.y, lab, _lim: 36 });
+        }
       }
+    }
+    if (!extra.length) return best0;
+    if (typeof PGPlay !== 'undefined' && PGPlay.pickInteract) {
+      const pool = best0 && best0.k !== 'fish' ? [best0, ...extra] : extra;
+      return PGPlay.pickInteract(pool, interactLimit) || best0;
+    }
+    let best = best0, bd = best0 ? Math.hypot(best0.x - p.x, (best0.y - p.y) * 1.2) - 28 : 1e9;
+    for (const r of extra) {
+      const d = Math.hypot(r.x - p.x, (r.y - p.y) * 1.2);
+      if (d < 36 && d - 36 < bd) { bd = d - 36; best = r; }
     }
     return best;
   };
@@ -29107,15 +29150,31 @@ function grenPos(g) { const k = Math.min(1, g.t / g.T), x = lerp(g.gx0, g.tx, k)
   nearestInteract = function () {
     const b0 = _near.apply(this, arguments);
     if (!G.player || G.dead || G.mount || (b0 && b0.k === 'dismount')) return b0;
-    let best = b0, p = G.player, bd = b0 ? Math.hypot(b0.x - p.x, (b0.y - p.y) * 1.2) : 1e9;
+    let best = b0, p = G.player;
     if (best && best.k === 'pet' && best.e && best.e.tame) best = Object.assign({}, best, { k: 'tame1816', lab: 'tamePet' });
     if (G.scene === WORLD) {
-      for (const c of G.cages || []) { if (c.broken) continue; const d = Math.hypot(c.x - p.x, (c.y - 4 - p.y) * 1.2); if (d > 34 || d >= bd) continue;
+      const extra = [];
+      for (const c of G.cages || []) {
+        if (c.broken) continue;
+        const d = Math.hypot(c.x - p.x, (c.y - 4 - p.y) * 1.2);
+        if (d > 36) continue;
         const e = c.occ ? G.ents.find(o => o.id === c.occ && !o.dead) : null;
         if (e && !tameable(e)) continue;
-        bd = d; best = e ? { k: 'cage1816', c, e, x: c.x, y: c.y - 2, lab: 'cageFeed' } : { k: 'cage1816', c, x: c.x, y: c.y - 14, lab: 'cagePick' }; }
+        extra.push(e ? { k: 'cage1816', c, e, x: c.x, y: c.y - 2, lab: 'cageFeed', _lim: 34 } : { k: 'cage1816', c, x: c.x, y: c.y - 14, lab: 'cagePick', _lim: 34 });
+      }
       const wp = wreckNear(p.x, p.y);
-      if (wp && !G.wrecks[wp.lid]) { const d = 14; if (d < bd) { bd = d; best = { k: 'wreck1816', p: wp, x: wp.x, y: wp.y - Math.min(40, (ENV.wk1816[wp.s].ay || 40) - 22), lab: 'searchWreck' }; } }
+      if (wp && !G.wrecks[wp.lid]) {
+        extra.push({ k: 'wreck1816', p: wp, x: wp.x, y: wp.y - Math.min(40, (ENV.wk1816[wp.s].ay || 40) - 22), lab: 'searchWreck', _lim: 42 });
+      }
+      if (extra.length) {
+        if (typeof PGPlay !== 'undefined' && PGPlay.pickInteract) {
+          const pool = best && best.k !== 'fish' ? [best, ...extra] : extra;
+          best = PGPlay.pickInteract(pool, interactLimit) || best;
+        } else {
+          let bd = best ? Math.hypot(best.x - p.x, (best.y - p.y) * 1.2) : 1e9;
+          for (const ex of extra) { const d = ex.k === 'wreck1816' ? 14 : Math.hypot(ex.x - p.x, (ex.y - p.y) * 1.2); if (d < bd) { bd = d; best = ex; } }
+        }
+      }
     }
     return best;
   };
@@ -38261,16 +38320,139 @@ const PGPlay=(()=>{
     }
     return pick;
   }
+  // 04.10.8: Systemic 3D Crosshair Raycast + Exact AABB Interaction Selector
+  function interactBox(c){
+    const inside=G.scene!==WORLD;
+    const gnd=(x,y)=>inside?0:PGSpace.ground(x,y);
+    const o=c.pgObj||c.chest||c.o;
+    if(o&&(o.rect||o.r||o.pgHome)){
+      const rc=o.rect||(o.r?[-o.r,-.6*o.r,o.r*2,o.r*1.2]:[-6,-8,12,9]);
+      const x0=o.x+rc[0],y0=o.y+rc[1],w=rc[2],d=rc[3];
+      const cx=x0+w/2,cy=y0+d/2,z0=gnd(cx,cy),s=o.spr;
+      let h=14;
+      if(s===ENV.chest||s===ENV.crate||s===ENV.crate2||s===ENV.ammoBox)h=12.2;
+      else if(s===ENV.bed||s===ENV.cot)h=13;
+      else if(s===ENV.workbench)h=28;
+      else if(s===ENV.shelf||s===ENV.wardrobe||s===ENV.bookcase||s===ENV.toolrack||s===ENV.gunrack||s===ENV.cabinet)h=30;
+      else if(s===ENV.paper||s===ENV.paper2)h=4.5;
+      else if(s===ENV.safe||s===ENV.generator)h=16;
+      else if(s===ENV.labScreen||s===ENV.labBtn)h=20;
+      else if(s===ENV.stove)h=18;
+      return {x0,x1:x0+w,y0,y1:y0+d,z0,z1:z0+h,cx,cy,cz:z0+h*.5};
+    }
+    if(c.e){
+      const e=c.e,cx=e.x,cy=e.y,z0=gnd(cx,cy);
+      let w=11,d=11,h=28;
+      if(c.k==='ride'){
+        if(e.ride==='car'){
+          const across=e.dir==='side',len=e.key==='moto'?28:36,wid=e.key==='moto'?10:20;
+          w=across?len:wid;d=across?wid:len;h=18;
+        }else{w=16;d=22;h=24}
+      }else if(c.k==='pet'||c.k==='tame1816'){
+        const dims=typeof PGCast!=='undefined'&&PGCast.dimensions?PGCast.dimensions(e.key):null;
+        h=dims?Math.max(10,dims.leg+dims.h+4):13;
+        const sz=dims?Math.max(10,dims.L*.72):12;
+        w=sz;d=sz;
+      }
+      return {x0:cx-w/2,x1:cx+w/2,y0:cy-d/2,y1:cy+d/2,z0,z1:z0+h,cx,cy,cz:z0+h*.5};
+    }
+    const d0=PGDoors.doorFor(c);
+    if(d0){
+      const cx=d0.x,cy=d0.y,z0=gnd(cx,cy),w=18,d=10,h=30;
+      return {x0:cx-w/2,x1:cx+w/2,y0:cy-d/2,y1:cy+d/2,z0,z1:z0+h,cx,cy,cz:z0+h*.5};
+    }
+    const cx=c.x,cy=c.y,z0=gnd(cx,cy);
+    let w=14,d=14,h=14;
+    if(c.k==='tower'){w=30;d=16;h=80}
+    else if(c.k==='cave'){w=34;d=16;h=34}
+    else if(c.k==='portal'||c.k==='portalOut'){w=24;d=16;h=30}
+    else if(c.k==='labbtn'){w=14;d=10;h=20}
+    else if(c.k==='garden'||c.k==='tomato'){w=18;d=18;h=10}
+    else if(c.k==='mush'){w=8;d=8;h=7}
+    else if(c.k==='card'||c.k==='stamp'){w=10;d=10;h=8}
+    else if(c.k==='cage1816'){w=18;d=18;h=16}
+    else if(c.k==='wreck1816'){w=32;d=20;h=18}
+    else if(c.k==='loot'||c.k==='stash'||c.k==='b17crate'||c.k==='b18crate'){w=16;d=10;h=12.2}
+    else if(c.k==='sleep'){w=22;d=32;h=13}
+    else if(c.k==='craft'){w=42;d=12;h=28}
+    else if(c.k==='paper'){w=10;d=7;h=4.5}
+    return {x0:cx-w/2,x1:cx+w/2,y0:cy-d/2,y1:cy+d/2,z0,z1:z0+h,cx,cy,cz:z0+h*.5};
+  }
+  function reachDist(p,box){
+    const nx=clamp(p.x,box.x0,box.x1),ny=clamp(p.y,box.y0,box.y1);
+    return Math.hypot(nx-p.x,ny-p.y);
+  }
+  function rayBox(ex,ey,ez,dx,dy,dz,b,pad){
+    let tMin=-1e9,tMax=1e9;
+    for(const [a0,a1,o,v] of [[b.x0-pad,b.x1+pad,ex,dx],[b.y0-pad,b.y1+pad,ey,dy],[b.z0-pad,b.z1+pad,ez,dz]]){
+      if(Math.abs(v)<1e-6){if(o<a0||o>a1)return null;continue}
+      const t1=(a0-o)/v,t2=(a1-o)/v;
+      tMin=Math.max(tMin,Math.min(t1,t2));
+      tMax=Math.min(tMax,Math.max(t1,t2));
+      if(tMin>tMax)return null;
+    }
+    if(tMax<0)return null;
+    return tMin>0?tMin:0;
+  }
   function interactScore(c,d,lim){
-    if(!PG3D.active()||!PG3D.allowed())return d-lim;
+    if(!PG3D.active()||!PG3D.allowed())return d;
     const d0=PGDoors.doorFor(c);
     if(d0){
       if(PGDoors.broken(d0))return Infinity;
       if(PGDoors.isOpen(d0)&&score(d0.x,d0.y)<-.28)return Infinity;
-      if(Math.abs(d0.x-G.player.x)<14&&score(d0.x,d0.y)>.23)return d-lim-68;
     }
     const priority=score(c.x,c.y);
-    return d-lim-(priority+1)*9;
+    return d+(1-priority)*18;
+  }
+  function pickInteract(cand,limFn){
+    const p=G.player;if(!p||!cand||!cand.length)return null;
+    const in3d=PG3D.active()&&PG3D.allowed();
+    const cam=in3d&&PG3D.camera?PG3D.camera():null;
+    const m=in3d?PG3D.pose():null;
+    let ex=p.x,ey=p.y,ez=in3d?PGSpace.eyeHeight(m,p):16;
+    let yaw=m?m.yaw:0,pitch=m?m.pitch:0;
+    if(cam&&cam.eye&&Math.hypot(cam.eye[0]-p.x,cam.eye[1]-p.y)<85){ex=cam.eye[0];ey=cam.eye[1];ez=cam.eye[2];yaw=cam.yaw;pitch=cam.pitch}
+    const cp=Math.cos(pitch),dx=Math.sin(yaw)*cp,dy=-Math.cos(yaw)*cp,dz=Math.sin(pitch);
+    const pad=0.55;
+    let rayBest=null,rayT=Infinity,rayPerp=Infinity;
+    let fbBest=null,fbScore=Infinity;
+    for(const c of cand){
+      if(!c)continue;
+      const d0=in3d?PGDoors.doorFor(c):null;
+      if(d0){
+        if(PGDoors.broken(d0))continue;
+        if(PGDoors.isOpen(d0)&&score(d0.x,d0.y)<-.28)continue;
+      }
+      const lim=limFn?limFn(c):(c._lim||28);
+      const box=interactBox(c);
+      const dBox=reachDist(p,box);
+      const dRaw=Math.hypot(c.x-p.x,(c.y-p.y)*1.2);
+      const d=Math.min(dBox,dRaw);
+      if(d>=lim)continue;
+      if(!in3d){
+        if(d<fbScore){fbScore=d;fbBest=c}
+        continue;
+      }
+      const tHit=rayBox(ex,ey,ez,dx,dy,dz,box,pad);
+      if(tHit!==null){
+        const vx=box.cx-ex,vy=box.cy-ey,vz=box.cz-ez;
+        const proj=vx*dx+vy*dy+vz*dz;
+        const px=vx-dx*proj,py=vy-dy*proj,pz=vz-dz*proj;
+        const perp=px*px+py*py+pz*pz;
+        if(tHit<rayT-0.5||(Math.abs(tHit-rayT)<=0.5&&perp<rayPerp)){
+          rayT=tHit;rayPerp=perp;rayBest=c;
+        }
+      }
+      const vx=box.cx-ex,vy=box.cy-ey,vz=box.cz-ez;
+      const vlen=Math.hypot(vx,vy,vz)||1;
+      const cosA=clamp((vx*dx+vy*dy+vz*dz)/vlen,-1,1);
+      const ang=Math.acos(cosA);
+      const behindPen=cosA<0.15?32:0;
+      const doorBonus=(d0&&!PGDoors.isOpen(d0)&&Math.abs(d0.x-p.x)<14&&cosA>0.55)?-5:0;
+      const sc=d+ang*22+behindPen+doorBonus;
+      if(sc<fbScore){fbScore=sc;fbBest=c}
+    }
+    return rayBest||fbBest;
   }
   function action(kind='use',dur){
     if(G.mount)return;
@@ -38349,7 +38531,7 @@ const PGPlay=(()=>{
     const range=it&&it.w?it.w.range:26;
     return e&&Math.hypot(G.player.x-e.x,G.player.y-e.y)<=range+6;
   }
-  return {door,preview,after,scene,clear,target,interactScore,action,cancelAction,anim,kind,aimOk,combat,calm};
+  return {door,preview,after,scene,clear,target,interactScore,pickInteract,interactBox,action,cancelAction,anim,kind,aimOk,combat,calm};
 })();
 
 // Entrances share a threshold coordinate in both scenes. A click operates only
@@ -38775,7 +38957,7 @@ const PG3D = (()=>{
       .pg3d #pg-aim.behind{opacity:.58}
       .pg3d.dialog-open #pg-ctl{visibility:hidden}
       #pg-ctl,#pg-aim,#pg-tip,.pg3d #zoomctl{display:none!important}
-      .pg3d #pg-ctl{display:flex!important;gap:4px;margin-top:4px;pointer-events:auto}
+      .pg3d #pg-ctl{display:flex!important;gap:4px;margin-top:0;pointer-events:auto}
       #pg-ctl button{position:relative;width:clamp(34px,2.7em,49px);height:clamp(34px,2.7em,49px);padding:4px;touch-action:none}
       #pg-ctl svg{height:86%;width:86%;stroke:currentColor;fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
       #pg-ctl b{font:bold 13px sans-serif;position:absolute;bottom:0;right:2px;color:#ffcd68}
@@ -39514,7 +39696,7 @@ const PG3D = (()=>{
     }catch(e){fallback(e);return false}
   }
   if(typeof applySave==='function'){const _applySave492=applySave;applySave=function(){const r=_applySave492.apply(this,arguments);S.resetJump(m);m.arm=0;m.body=false;m.crouch=false;m.bend=0;PGPlay.cancelAction();PGPlay.calm(m);return r}}
-  return {air:()=>gpu&&gpu.air||{gold:0},frame,input,allowed,changeView,pose:()=>m,active:()=>shown,heading:()=>G.mount&&G.mount._ang!=null?G.mount._ang:(shown?m.yaw:0),
+  return {air:()=>gpu&&gpu.air||{gold:0},frame,input,allowed,changeView,pose:()=>m,camera:()=>cam,active:()=>shown,heading:()=>G.mount&&G.mount._ang!=null?G.mount._ang:(shown?m.yaw:0),
     inspect:()=>{let leafCells=0,solidCells=0,nanCells=0;for(const b of cache.values()){for(const c of b.leaf.cells){leafCells++;if(!Number.isFinite(c.x)||!Number.isFinite(c.y)||!Number.isFinite(c.r))nanCells++}for(const c of b.solid.cells){solidCells++;if(!Number.isFinite(c.x)||!Number.isFinite(c.y)||!Number.isFinite(c.r))nanCells++}}return {resources:resources(),shown,failed,cam,m:{...m},batches:cache.size,leafCells,solidCells,nanCells,quality:PGQuality.tier,size:canvas?[canvas.width,canvas.height]:null}}};
 })();
 </script>
